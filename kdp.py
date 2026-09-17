@@ -14,7 +14,10 @@ import zipfile
 from dataclasses import replace
 from pathlib import Path
 
+from src import colorbliss as colorblissmod
 from src import config as cfgmod
+from src import envfile as envfilemod
+from src import firefly as fireflymod
 from src import images as imgmod
 from src import manifest as manifestmod
 from src import metadata as metadatamod
@@ -365,6 +368,41 @@ def cmd_metadata(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_generate(args: argparse.Namespace) -> int:
+    book_dir = Path(args.book_dir)
+    sent = colorblissmod.generate_book(
+        book_dir,
+        folder_id=args.folder_id,
+        folder_slug=args.folder_slug,
+        dimension=args.dimension,
+        delay=args.delay,
+        start=args.start,
+        limit=args.limit,
+        include_cover=args.include_cover,
+        dry_run=args.dry_run,
+    )
+    print(f"\nSent {sent} generation request(s).")
+    if not args.dry_run:
+        print(f"Raw responses: {book_dir / 'work' / 'colorbliss_responses'}")
+    return 0
+
+
+def cmd_firefly(args: argparse.Namespace) -> int:
+    book_dir = Path(args.book_dir)
+    done = fireflymod.generate_book(
+        book_dir,
+        delay=args.delay,
+        start=args.start,
+        limit=args.limit,
+        include_cover=args.include_cover,
+        dry_run=args.dry_run,
+    )
+    print(f"\nGenerated {done} image(s).")
+    if not args.dry_run:
+        print(f"Saved to: {book_dir / 'input'}")
+    return 0
+
+
 def cmd_clean(args: argparse.Namespace) -> int:
     book_dir = Path(args.book_dir)
     for name in ("work", "output", "qa"):
@@ -377,6 +415,7 @@ def cmd_clean(args: argparse.Namespace) -> int:
 
 
 def main() -> int:
+    envfilemod.load_dotenv()
     parser = argparse.ArgumentParser(prog="kdp.py", description="KDP coloring book pipeline")
     sub = parser.add_subparsers(dest="command", required=True)
 
@@ -409,6 +448,54 @@ def main() -> int:
         "--force", action="store_true", help="Overwrite an existing metadata.md instead of skipping it"
     )
     p_metadata.set_defaults(func=cmd_metadata)
+
+    p_generate = sub.add_parser(
+        "generate",
+        help=(
+            "Send each page prompt to colorbliss.com to generate an image. "
+            "Reverse-engineered from a real browser request, not an official "
+            "API — requires COLORBLISS_COOKIE/USER_ID/EMAIL/NEXT_ACTION/"
+            "DEPLOYMENT_ID/ROUTER_STATE_TREE env vars captured fresh from "
+            "DevTools (the cookie expires hourly; the rest breaks on "
+            "colorbliss's next redeploy). Writes raw (undocumented RSC-"
+            "format) responses to work/colorbliss_responses/ for inspection "
+            "— this does not yet parse out or download the generated image."
+        ),
+    )
+    p_generate.add_argument("book_dir")
+    p_generate.add_argument("--folder-id", required=True, help="colorbliss folder UUID (payload's folderId)")
+    p_generate.add_argument("--folder-slug", required=True, help="colorbliss folder slug, e.g. 'animals'")
+    p_generate.add_argument("--dimension", default="3:4")
+    p_generate.add_argument("--delay", type=float, default=5.0, help="Seconds between requests")
+    p_generate.add_argument("--start", type=int, default=1, help="Resume from this page number (1-based)")
+    p_generate.add_argument("--limit", type=int, default=None, help="Send at most this many pages")
+    p_generate.add_argument(
+        "--include-cover", action=argparse.BooleanOptionalAction, default=True,
+        help="Also generate prompts/cover.md (default: on; pass --no-include-cover to skip)",
+    )
+    p_generate.add_argument("--dry-run", action="store_true", help="Build requests but don't send them")
+    p_generate.set_defaults(func=cmd_generate)
+
+    p_firefly = sub.add_parser(
+        "firefly",
+        help=(
+            "Send each page prompt to Adobe Firefly's official text-to-image "
+            "API and download the results into input/. Requires "
+            "FIREFLY_CLIENT_ID/FIREFLY_CLIENT_SECRET — copy .env.example to "
+            ".env and fill them in (from an Adobe Developer Console Firefly "
+            "Services project)."
+        ),
+    )
+    p_firefly.add_argument("book_dir")
+    p_firefly.add_argument("--delay", type=float, default=2.0, help="Seconds between requests")
+    p_firefly.add_argument("--start", type=int, default=1, help="Resume from this page number (1-based)")
+    p_firefly.add_argument("--limit", type=int, default=None, help="Generate at most this many pages")
+    p_firefly.add_argument(
+        "--include-cover", action=argparse.BooleanOptionalAction, default=True,
+        help="Also generate prompts/cover.md (default: on; pass --no-include-cover to skip)",
+    )
+    p_firefly.add_argument("--dry-run", action="store_true", help="Build requests but don't send them")
+    p_firefly.set_defaults(func=cmd_firefly)
 
     p_clean = sub.add_parser("clean", help="Remove generated work/output/qa (never touches input/)")
     p_clean.add_argument("book_dir")

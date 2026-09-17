@@ -52,6 +52,14 @@ Windows:
 pip install -r requirements.txt
 ```
 
+Only needed if you'll use `kdp.py generate` or `kdp.py firefly` (see
+[Generating images automatically](#generating-images-automatically)):
+
+```
+cp .env.example .env
+```
+then fill in the credentials it asks for.
+
 ## Build a book
 
 1. Create a book folder and put your finished page images in `input/`:
@@ -93,14 +101,27 @@ books/my-book/
 └── book.yaml
 ```
 
-## Other commands
+## All commands
 
-```
-python kdp.py validate books/my-book   # check inputs + existing output, no rebuild
-python kdp.py status   books/my-book   # config summary + last QA status
-python kdp.py clean    books/my-book   # wipe work/, output/, qa/ (input/ untouched)
-python kdp.py prompts  books/my-book   # scaffold per-page image-gen prompts (see below)
-```
+`kdp.py` is the single entry point — every command below is a subcommand of
+it (`python kdp.py --help`, or `python kdp.py <command> --help` for a
+command's own flags). There's no separate scripts/task file: this table
+*is* the script list.
+
+| Command | What it does |
+|---|---|
+| `python kdp.py prompts books/my-book` | Scaffold per-page image-gen prompts from `book.yaml` |
+| `python kdp.py firefly books/my-book` | Send those prompts to Adobe Firefly, download results into `input/` |
+| `python kdp.py generate books/my-book --folder-id … --folder-slug …` | Same, but for colorbliss.com |
+| `python kdp.py build books/my-book` | Build `output/interior.pdf` + QA report from `input/` |
+| `python kdp.py validate books/my-book` | Check inputs + existing output, no rebuild |
+| `python kdp.py status books/my-book` | Config summary + last QA status |
+| `python kdp.py metadata books/my-book` | Generate `metadata.md`, the KDP listing crib sheet |
+| `python kdp.py clean books/my-book` | Wipe `work/`, `output/`, `qa/` (`input/` untouched) |
+
+See [Generating page prompts](#generating-page-prompts) and [Generating
+images automatically](#generating-images-automatically) for the `prompts`
+→ `firefly`/`generate` → `build` pipeline in detail.
 
 ## Generating page prompts
 
@@ -111,8 +132,18 @@ If you don't have artwork yet, `python kdp.py prompts books/my-book` reads
 clearly labeled base prompt and a `[SUBJECT]` placeholder:
 
 ```
-[SUBJECT — ...]. Theme: <description>. Character style: <consistency.character_style>. Line style: <consistency.line_style>. Complexity: <consistency.complexity>. Target audience: <consistency.target_age>. Aspect ratio: <consistency.aspect_ratio>. Style: <style>.
+[SUBJECT — ...].
+Theme: <description>.
+Character style: <consistency.character_style>.
+Line style: <consistency.line_style>.
+Complexity: <consistency.complexity>.
+Target audience: <consistency.target_age>.
+Aspect ratio: <consistency.aspect_ratio>.
+Style: <style>.
 ```
+
+One labeled field per line — easier for an image model (and a human) to
+parse than the same facts buried in a run-on paragraph.
 
 `consistency`'s fields are all optional and blank ones are simply left out
 (`aspect_ratio` auto-derives from `trim_size` if you don't set one) — fill
@@ -134,6 +165,43 @@ To have an AI coding agent (Claude Code, Codex CLI, OpenCode) fill in each
 page's `[SUBJECT]` with a distinct, on-theme idea, point it at
 `skills/generate-page-prompts.md` — a plain-markdown recipe, not a
 vendor-specific plugin, so it works the same in any of them.
+
+## Generating images automatically
+
+Once `prompts/*.md` are filled in (subjects written, no `[SUBJECT]`
+placeholders left), two commands can send them to an image generator and
+drop the results straight into `input/` for you — no manual copy-paste.
+
+### `kdp.py firefly` — Adobe Firefly (recommended)
+
+Official, documented Adobe API. Needs a Firefly Services credential from
+the [Adobe Developer Console](https://developer.adobe.com/console): copy
+`.env.example` to `.env` and fill in `FIREFLY_CLIENT_ID` /
+`FIREFLY_CLIENT_SECRET`.
+
+```
+python kdp.py firefly books/my-book --dry-run --limit 3   # sanity check first
+python kdp.py firefly books/my-book
+```
+
+`--start N` resumes from page N if a run gets interrupted; `--delay`
+controls seconds between requests (default 2). `prompts/cover.md` is
+included by default — pass `--no-include-cover` to skip it.
+
+### `kdp.py generate` — colorbliss.com
+
+**Not an official API** — a request captured from a logged-in browser
+session (DevTools → Network → the folder's POST → Copy), so it's fragile:
+the cookie expires hourly and `next-action`/`x-deployment-id` break on
+colorbliss's next redeploy. It also doesn't parse the response yet — raw
+replies land in `work/colorbliss_responses/<page>.txt` for inspection.
+Prefer `firefly` unless you specifically need colorbliss.
+
+```
+python kdp.py generate books/my-book --folder-id <uuid> --folder-slug <slug>
+```
+
+Same `.env` file, `COLORBLISS_*` variables (see `.env.example`).
 
 ## Generating KDP listing metadata
 

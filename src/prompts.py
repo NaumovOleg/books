@@ -29,7 +29,9 @@ def _resolved_consistency(config: BookConfig) -> dict:
 
 
 def _labeled(pairs: list[tuple[str, str]]) -> str:
-    return " ".join(f"{label}: {value.strip().rstrip('.')}." for label, value in pairs if value and value.strip())
+    """One 'Label: value.' per line — image models parse a short labeled
+    line more reliably than the same fact buried in a run-on paragraph."""
+    return "\n".join(f"{label}: {value.strip().rstrip('.')}." for label, value in pairs if value and value.strip())
 
 
 # The scaffolded [SUBJECT] placeholder is much shorter than the real
@@ -76,7 +78,7 @@ def render_prompt(
         ("Aspect ratio", consistency.get("aspect_ratio", "")),
         ("Style", style),
     ])
-    prefix = "[SUBJECT — a specific scene or character idea for this page]. "
+    prefix = "[SUBJECT — a specific scene or character idea for this page].\n"
     return _fit_to_budget(prefix, body, max_chars)
 
 
@@ -99,7 +101,7 @@ def render_cover_prompt(
     ])
     prefix = (
         "[SUBJECT — a front-cover illustration concept: the book's main "
-        "character(s) and theme, composed for a book cover]. "
+        "character(s) and theme, composed for a book cover].\n"
     )
     return _fit_to_budget(prefix, body, max_chars)
 

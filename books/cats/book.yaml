@@ -28,7 +28,7 @@ trim_size:
 consistency:
   character_style: "same kawaii cat illustration style throughout the book"
   line_style: "consistent thick smooth outlines on every page"
-  complexity: "medium"
+  complexity: "low"
   target_age: "kids and families"
   aspect_ratio: "3:4 portrait"
 
