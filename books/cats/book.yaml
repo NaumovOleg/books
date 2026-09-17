@@ -1,7 +1,7 @@
-title: "50 Cozy Kawaii Cat Scenes to Color"
+title: "30 Cozy Kawaii Cat Scenes to Color"
 
 description:
-  A charming collection of 50 cozy everyday scenes featuring adorable kawaii cats.
+  A charming collection of 30 cozy everyday scenes featuring adorable kawaii cats.
   Each page shows a cute cat enjoying a warm, playful, or relaxing moment in a
   cozy setting such as a bedroom, kitchen, café, garden, bookstore, reading nook,
   picnic, or rainy day window. Simple expressive characters, friendly faces,
@@ -34,8 +34,8 @@ consistency:
 
 dpi: 300
 page_count:
-  min: 50
-  max: 50
+  min: 30
+  max: 30
 background: white
 color_mode: grayscale
 image_fit: contain
