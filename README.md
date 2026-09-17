@@ -79,7 +79,38 @@ books/my-book/
 python kdp.py validate books/my-book   # check inputs + existing output, no rebuild
 python kdp.py status   books/my-book   # config summary + last QA status
 python kdp.py clean    books/my-book   # wipe work/, output/, qa/ (input/ untouched)
+python kdp.py prompts  books/my-book   # scaffold per-page image-gen prompts (see below)
 ```
+
+## Generating page prompts
+
+If you don't have artwork yet, `python kdp.py prompts books/my-book` reads
+`title`, `description`, and `page_count.max` from `book.yaml` and writes one
+markdown file per page to `books/my-book/prompts/001.md ... NNN.md`, each
+with a ready-to-use base prompt and a `[SUBJECT]` placeholder. It's
+deterministic and needs no AI API call. Reruns never overwrite a prompt file
+you've already edited (pass `--force` to regenerate everything).
+
+To have an AI coding agent (Claude Code, Codex CLI, OpenCode) fill in each
+page's `[SUBJECT]` with a distinct, on-theme idea, point it at
+`skills/generate-page-prompts.md` — a plain-markdown recipe, not a
+vendor-specific plugin, so it works the same in any of them.
+
+## Generating KDP listing metadata
+
+`python kdp.py metadata books/my-book` reads `book.yaml`'s `kdp:` section
+and writes `books/my-book/metadata.md`: a field-by-field crib sheet
+matching Amazon KDP's own Paperback Details setup page (title, subtitle,
+author, description, keywords, categories, reading age, etc.), ready to
+copy into the real KDP form. Deterministic, no AI call needed; blank
+fields just render as placeholders. Reruns never overwrite an existing
+`metadata.md` (pass `--force` to regenerate it).
+
+To have an AI coding agent write the actual listing copy — a real
+description, 7 keywords, category suggestions — point it at
+`skills/generate-kdp-metadata.md`. It will ask you for facts it must never
+guess (your author name, copyright/adult-content status) before writing
+anything.
 
 ## Configuration (`book.yaml`)
 

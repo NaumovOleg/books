@@ -19,8 +19,9 @@ class PageEntry:
     warnings: list[str] = field(default_factory=list)
 
 
-def write_manifest(path: Path, pages: list[PageEntry]) -> None:
+def write_manifest(path: Path, pages: list[PageEntry], cover: dict | None = None) -> None:
     data = {
+        "cover": cover,
         "pages": [
             {
                 "source": p.source,

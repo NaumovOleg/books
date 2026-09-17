@@ -6,8 +6,23 @@ from pathlib import Path
 
 import yaml
 
+DEFAULT_PROMPT_STYLE = (
+    "Black-and-white line art, coloring book page, thick clean bold outlines, "
+    "no shading, no gradients, no color, no text, no watermark, white "
+    "background, centered composition, kid-friendly, high detail line work."
+)
+
+DEFAULT_COVER_STYLE = (
+    "Full-color children's book cover illustration, vibrant colors, polished "
+    "digital illustration style, friendly and inviting, professional book "
+    "cover composition, no text, no watermark."
+)
+
 DEFAULTS = {
     "title": "Untitled Coloring Book",
+    "description": "",
+    "style": DEFAULT_PROMPT_STYLE,
+    "cover_style": DEFAULT_COVER_STYLE,
     "trim_size": {"width_in": 8.5, "height_in": 11},
     "dpi": 300,
     "page_count": {"min": 24, "max": 100},
@@ -16,7 +31,193 @@ DEFAULTS = {
     "image_fit": "contain",
     "blank_page": {"action": "warning", "min_nonwhite_fraction": 0.001},
     "output": {"pdf": True, "zip": True},
+    "cover": "",
+    "kdp": {
+        "language": "english",
+        "subtitle": "",
+        "author": {"first_name": "", "last_name": ""},
+        "contributors": [],
+        "series": {"title": "", "number": ""},
+        "edition_number": "",
+        "description": "",
+        "is_public_domain": False,
+        "is_adult_content": False,
+        "reading_age": {"min": "", "max": ""},
+        "primary_marketplace": "us",
+        "categories": [],
+        "keywords": [],
+        "low_content_book": False,
+        "large_print": False,
+    },
 }
+
+# The template written for every new book.yaml. Comments explain each field
+# so a book only ever needs page_count (and optionally cover) touched.
+BOOK_YAML_TEMPLATE = """\
+# KDP coloring book configuration.
+# In day-to-day use, the only field you should need to change per book is
+# page_count (how many pages this specific book has).
+
+# Shown as the book title in generated QA reports. Not sent to KDP directly
+# (you still fill in the real title/subtitle in KDP's own dashboard).
+title: "{title}"
+
+# One or two sentences describing the book's theme, e.g. "Cute baby animals
+# in everyday situations." Used by `python kdp.py prompts` to seed each
+# page's image-generation prompt — the more specific, the better the
+# prompts.
+description: ""
+
+# The art-style/technical instructions appended to every generated page
+# prompt (line-art vs. mandala vs. cartoon, outline thickness, shading,
+# etc.) — this is what keeps every page visually consistent. Change it if
+# your book isn't a plain black-and-white line-art coloring book.
+style: "{style}"
+
+# Physical page size in inches. 8.5 x 11 is the standard KDP coloring-book
+# trim size. Only change this if you are deliberately targeting a different
+# KDP trim size (e.g. 8.5 x 8.5 for a square book).
+trim_size:
+  width_in: 8.5
+  height_in: 11
+
+# Print resolution. 300 is the standard KDP requirement for crisp line art.
+# Do not lower this.
+dpi: 300
+
+# *** The setting you'll actually change per book. ***
+# min/max are a sanity check on how many interior pages this book has
+# (the cover, if set below, does not count toward this). KDP paperbacks
+# need a minimum page count; 24 is a safe floor for a black/grayscale
+# interior. Raise max to whatever your book actually has, or the build
+# will fail with "page_count_too_high"/"page_count_too_low".
+# `python kdp.py prompts` also uses `max` as the exact number of page
+# prompts to generate — set min and max to the same number if you know
+# exactly how many pages this book will have.
+page_count:
+  min: 24
+  max: 100
+
+# Page background behind the artwork. KDP coloring books use plain white.
+background: white
+
+# grayscale = convert every page to black/gray/white (standard for KDP
+# coloring-book interiors, and cheaper to print).
+# rgb = keep full color.
+color_mode: grayscale
+
+# contain = scale each image to fit inside the page while preserving its
+# aspect ratio, padding any leftover space with white. Never crops, never
+# stretches/distorts the artwork. This is currently the only supported mode.
+image_fit: contain
+
+# What to do with a page that is (almost) entirely blank/white.
+# action: "warning" reports it in qa/report.json but still builds the PDF.
+#         "fail" makes the whole build fail so you must fix/remove it first.
+# min_nonwhite_fraction: the fraction of non-white pixels below which a page
+#   counts as blank. 0.001 = 0.1% — only trips on pages that are truly empty
+#   or near-empty; raise it if you want stricter blank detection.
+blank_page:
+  action: warning
+  min_nonwhite_fraction: 0.001
+
+# Which deliverables to produce in output/.
+output:
+  pdf: true   # output/interior.pdf — required for KDP upload
+  zip: true   # output/interior.zip — same PDF, zipped, for easy transfer
+
+# Optional: the exact filename (as it appears in input/) of the image that
+# is this book's front cover, e.g. cover: "cover.png".
+# When set, that file is pulled OUT of the interior page sequence (it does
+# not become a numbered page and is not counted toward page_count), is
+# processed in full color, and is written separately to output/cover.png.
+# Leave as "" if all files in input/ are interior pages and you don't have
+# a separate cover image yet — you'll upload/design the cover in KDP
+# directly in that case.
+cover: ""
+
+# Art style for the front-cover prompt that `python kdp.py prompts`
+# generates (only used when `cover` above is set). Usually full color and
+# more polished/illustrative than the interior `style` above, since KDP
+# covers are typically full color even for a black-and-white interior.
+cover_style: "{cover_style}"
+
+# Amazon KDP listing fields, matching KDP's own "Paperback Details" setup
+# page field-for-field. `python kdp.py metadata <book_dir>` reads this
+# section and writes metadata.md, a copy-paste-ready crib sheet for that
+# page. None of this is required to build the interior PDF — it only
+# matters when you're ready to actually list the book on Amazon.
+kdp:
+  # As shown in KDP's language dropdown, e.g. english, german, french.
+  language: english
+
+  # Optional. KDP inserts a colon between title and subtitle automatically.
+  subtitle: ""
+
+  # Required by KDP before publishing. This is a legal/attribution fact —
+  # never invent or guess a name for this field.
+  author:
+    first_name: ""
+    last_name: ""
+
+  # Optional, up to 9. role is one of: author, editor, foreword,
+  # illustrator, introduction, narrator, photographer, preface, translator,
+  # contributor.
+  contributors: []
+    # - role: illustrator
+    #   first_name: ""
+    #   last_name: ""
+
+  # Optional. Leave title blank if this book isn't part of a series.
+  series:
+    title: ""
+    number: ""
+
+  # Optional. Leave blank for a first edition.
+  edition_number: ""
+
+  # The actual KDP product-description / back-cover copy shown on the
+  # Amazon listing (up to 4000 characters; KDP's editor supports basic
+  # bold/italic/list formatting). This is separate from the short
+  # `description` field above, which only seeds image-generation prompts.
+  description: ""
+
+  # true only if this book's content is public domain. Otherwise leave
+  # false, meaning you hold the necessary publishing rights.
+  is_public_domain: false
+
+  # Does the cover or interior contain sexually explicit images, or does
+  # the title contain sexually explicit language? Almost always false for
+  # a coloring book.
+  is_adult_content: false
+
+  # Recommended for children's/YA books; leave both blank for anything
+  # else. Values are integers 0 ("Baby") through 17.
+  reading_age:
+    min: ""
+    max: ""
+
+  # Which Amazon marketplace you expect most sales from, e.g. us, uk, de,
+  # fr, es, it, nl, pl, se, be, ie, jp, ca, au.
+  primary_marketplace: us
+
+  # Up to 3. KDP's actual category picker is a manual dropdown on the
+  # site (it isn't scriptable), so list full category paths here as a
+  # reference to pick from those dropdowns, e.g.
+  # "Children's Books > Animals > Elephants".
+  categories: []
+
+  # Up to 7, each 50 characters or less. Specific search phrases a shopper
+  # would type — not words already in the title, not other authors' names
+  # or trademarks, no subjective claims like "bestselling".
+  keywords: []
+
+  # Low-content books (journals, notebooks, planners) and large-print
+  # books (16pt+ font) have different KDP requirements. Almost always
+  # false for an illustrated coloring book.
+  low_content_book: false
+  large_print: false
+"""
 
 SUPPORTED_COLOR_MODES = {"grayscale", "rgb"}
 SUPPORTED_IMAGE_FIT = {"contain"}
@@ -47,6 +248,11 @@ class BookConfig:
     blank_page_min_nonwhite_fraction: float
     output_pdf: bool
     output_zip: bool
+    cover_filename: str | None = None
+    description: str = ""
+    style: str = DEFAULT_PROMPT_STYLE
+    cover_style: str = DEFAULT_COVER_STYLE
+    kdp: dict = field(default_factory=dict)
     raw: dict = field(default_factory=dict)
 
     @property
@@ -91,6 +297,9 @@ def load_config(book_dir: Path) -> BookConfig:
 
     return BookConfig(
         title=cfg["title"],
+        description=cfg.get("description") or "",
+        style=cfg.get("style") or DEFAULT_PROMPT_STYLE,
+        cover_style=cfg.get("cover_style") or DEFAULT_COVER_STYLE,
         width_in=float(cfg["trim_size"]["width_in"]),
         height_in=float(cfg["trim_size"]["height_in"]),
         dpi=int(cfg["dpi"]),
@@ -105,6 +314,8 @@ def load_config(book_dir: Path) -> BookConfig:
         ),
         output_pdf=bool(cfg["output"]["pdf"]),
         output_zip=bool(cfg["output"]["zip"]),
+        cover_filename=(cfg.get("cover") or "").strip() or None,
+        kdp=cfg.get("kdp") or {},
         raw=cfg,
     )
 
@@ -113,9 +324,12 @@ def write_default_config(book_dir: Path, title: str | None = None) -> Path:
     path = book_dir / "book.yaml"
     if path.exists():
         return path
-    cfg = dict(DEFAULTS)
-    if title:
-        cfg["title"] = title
     with open(path, "w", encoding="utf-8") as f:
-        yaml.safe_dump(cfg, f, sort_keys=False)
+        f.write(
+            BOOK_YAML_TEMPLATE.format(
+                title=title or DEFAULTS["title"],
+                style=DEFAULT_PROMPT_STYLE,
+                cover_style=DEFAULT_COVER_STYLE,
+            )
+        )
     return path

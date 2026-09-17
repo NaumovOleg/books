@@ -11,13 +11,16 @@ import json
 import shutil
 import sys
 import zipfile
+from dataclasses import replace
 from pathlib import Path
 
 from src import config as cfgmod
 from src import images as imgmod
 from src import manifest as manifestmod
+from src import metadata as metadatamod
 from src import pdf as pdfmod
 from src import processing as procmod
+from src import prompts as promptsmod
 from src import reporting
 from src import validation as valmod
 
@@ -50,13 +53,45 @@ def cmd_build(args: argparse.Namespace) -> int:
     pages_work_dir.mkdir(parents=True, exist_ok=True)
 
     source_paths = imgmod.discover_images(input_dir)
+
+    cover_path = None
+    if config.cover_filename:
+        matches = [p for p in source_paths if p.name == config.cover_filename]
+        if not matches:
+            print("BUILD FAILED\n")
+            print(f"Configured cover image not found in {input_dir}:\n{config.cover_filename}")
+            return 1
+        cover_path = matches[0]
+        source_paths = [p for p in source_paths if p != cover_path]
+
     pages_found = len(source_paths)
 
     if pages_found == 0:
         print("BUILD FAILED\n")
-        print(f"No supported images found in {input_dir}")
+        print(f"No supported interior images found in {input_dir}")
         print(f"Supported formats: {', '.join(sorted(imgmod.SUPPORTED_EXTENSIONS))}")
         return 1
+
+    cover_info = None
+    if cover_path is not None:
+        try:
+            loaded_cover = imgmod.safe_open(cover_path)
+        except imgmod.ImageDecodeError as e:
+            print("BUILD FAILED\n")
+            print(f"Invalid cover image:\n{e.path.name}\n")
+            print(f"Reason:\n{e.reason}")
+            return 1
+        cover_processed = procmod.process_image(loaded_cover.image, replace(config, color_mode="rgb"))
+        loaded_cover.image.close()
+        cover_out_path = output_dir / "cover.png"
+        cover_processed.image.save(cover_out_path, format="PNG", dpi=(config.dpi, config.dpi))
+        cover_info = {
+            "source": cover_path.name,
+            "source_dimensions": [loaded_cover.width, loaded_cover.height],
+            "output_dimensions": list(config.canvas_size),
+            "output_path": "cover.png",
+            "file_hash": loaded_cover.file_hash,
+        }
 
     digits = _page_digits(pages_found)
     manifest_entries: list[manifestmod.PageEntry] = []
@@ -127,9 +162,11 @@ def cmd_build(args: argparse.Namespace) -> int:
 
     status = valmod.overall_status(issues)
 
-    manifestmod.write_manifest(output_dir / "manifest.json", manifest_entries)
+    manifestmod.write_manifest(output_dir / "manifest.json", manifest_entries, cover=cover_info)
 
     thumbs = [(e.source, page_work_paths[e.page - 1]) for e in manifest_entries]
+    if cover_info is not None:
+        thumbs = [(f"COVER: {cover_info['source']}", cover_out_path)] + thumbs
     reporting.write_report_json(
         qa_dir / "report.json",
         status=status,
@@ -159,6 +196,8 @@ def cmd_build(args: argparse.Namespace) -> int:
 
     banner = "BOOK BUILD COMPLETE" if status != "FAILED" else "BUILD FAILED"
     print(f"{banner}\n")
+    if cover_info is not None:
+        print(f"Cover: {cover_info['source']} -> {cover_out_path} (excluded from interior)")
     print(f"Pages found: {pages_found}")
     print(f"Pages processed: {pages_processed}")
     print(f"Pages failed: {pages_failed}")
@@ -181,6 +220,8 @@ def cmd_validate(args: argparse.Namespace) -> int:
     output_dir = book_dir / "output"
 
     source_paths = imgmod.discover_images(input_dir)
+    if config.cover_filename:
+        source_paths = [p for p in source_paths if p.name != config.cover_filename]
     issues: list[valmod.Issue] = []
     content_hashes = []
 
@@ -229,6 +270,7 @@ def cmd_status(args: argparse.Namespace) -> int:
           f"({config.width_px}x{config.height_px} px)")
     print(f"Color mode: {config.color_mode}")
     print(f"Input images: {n_inputs}")
+    print(f"Cover: {config.cover_filename or 'not set'}")
 
     pdf_path = output_dir / "interior.pdf"
     print(f"Output PDF: {'present' if pdf_path.exists() else 'not built'}")
@@ -240,6 +282,42 @@ def cmd_status(args: argparse.Namespace) -> int:
         print(f"Last pages processed: {report['pages_processed']}")
     else:
         print("Last QA status: none (never built)")
+    return 0
+
+
+def cmd_prompts(args: argparse.Namespace) -> int:
+    book_dir = Path(args.book_dir)
+    _ensure_book_dirs(book_dir)
+    config = cfgmod.load_config(book_dir)
+
+    created, skipped, total = promptsmod.generate_prompts(book_dir, config, force=args.force)
+    cover_result = promptsmod.generate_cover_prompt(book_dir, config, force=args.force)
+
+    print(f"Prompts: {created} created, {skipped} skipped (already existed), {total} total")
+    if cover_result is not None:
+        print(f"Cover prompt: {cover_result} -> {book_dir / 'prompts' / 'cover.md'}")
+    print(f"Location: {book_dir / 'prompts'}")
+    if not config.description:
+        print(
+            "Note: book.yaml has no 'description' set — prompts fall back to the "
+            "title only. Add a description for more specific prompts."
+        )
+    return 0
+
+
+def cmd_metadata(args: argparse.Namespace) -> int:
+    book_dir = Path(args.book_dir)
+    _ensure_book_dirs(book_dir)
+    config = cfgmod.load_config(book_dir)
+
+    result = metadatamod.generate_metadata(book_dir, config, force=args.force)
+
+    print(f"Metadata: {result} -> {book_dir / 'metadata.md'}")
+    if not config.kdp.get("author", {}).get("last_name"):
+        print(
+            "Note: book.yaml kdp.author is not set — fill it in before publishing; "
+            "never guess an author name."
+        )
     return 0
 
 
@@ -269,6 +347,24 @@ def main() -> int:
     p_status = sub.add_parser("status", help="Show book configuration and last build status")
     p_status.add_argument("book_dir")
     p_status.set_defaults(func=cmd_status)
+
+    p_prompts = sub.add_parser(
+        "prompts", help="Generate per-page image-generation prompt scaffolds from book.yaml"
+    )
+    p_prompts.add_argument("book_dir")
+    p_prompts.add_argument(
+        "--force", action="store_true", help="Overwrite existing prompt files instead of skipping them"
+    )
+    p_prompts.set_defaults(func=cmd_prompts)
+
+    p_metadata = sub.add_parser(
+        "metadata", help="Generate metadata.md, a KDP listing crib sheet, from book.yaml"
+    )
+    p_metadata.add_argument("book_dir")
+    p_metadata.add_argument(
+        "--force", action="store_true", help="Overwrite an existing metadata.md instead of skipping it"
+    )
+    p_metadata.set_defaults(func=cmd_metadata)
 
     p_clean = sub.add_parser("clean", help="Remove generated work/output/qa (never touches input/)")
     p_clean.add_argument("book_dir")

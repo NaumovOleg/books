@@ -4,3 +4,4 @@ __pycache__/
 books/*/work/
 books/*/output/
 books/*/qa/
+*_Store

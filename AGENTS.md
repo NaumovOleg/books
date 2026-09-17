@@ -13,7 +13,7 @@ AI coding tool, no MCP server, and no AI API calls in the production path.
 ## Architecture
 
 ```
-kdp.py            CLI entry point: build / validate / status / clean
+kdp.py            CLI entry point: build / validate / status / clean / prompts / metadata
 src/config.py      book.yaml loading + defaults (all tunables live here)
 src/images.py      file discovery, natural sort, safe decode, hashing
 src/processing.py  per-image transform: flatten transparency, grayscale,
@@ -24,7 +24,12 @@ src/validation.py  page-count bounds, duplicate detection, blank-page
                    detection, overall PASS/WARNING/FAILED status
 src/manifest.py    output/manifest.json writer
 src/reporting.py   qa/report.json and qa/report.html writers
+src/prompts.py     <book>/prompts/*.md scaffolding (see below)
+src/metadata.py    <book>/metadata.md scaffolding (see below)
 tests/             unittest suite for the above
+skills/            markdown recipes for AI agents (tool-agnostic, not a
+                   Claude Code plugin — see skills/generate-page-prompts.md
+                   and skills/generate-kdp-metadata.md)
 ```
 
 `kdp.py` is the only thing a human or agent should invoke to run the
@@ -39,8 +44,44 @@ python kdp.py build books/<name>      # full pipeline, primary workflow
 python kdp.py validate books/<name>   # check inputs + existing output, no rebuild
 python kdp.py status books/<name>     # config + last QA summary
 python kdp.py clean books/<name>      # wipe work/, output/, qa/ only
+python kdp.py prompts books/<name>    # scaffold books/<name>/prompts/*.md (see skill below)
+python kdp.py metadata books/<name>   # scaffold books/<name>/metadata.md (see skill below)
 python -m unittest discover tests     # test suite
 ```
+
+## Skill: generate-page-prompts
+
+`skills/generate-page-prompts.md` is the tool-agnostic recipe (plain
+markdown, no vendor-specific format) for turning
+`python kdp.py prompts books/<name>`'s scaffolded `prompts/*.md` files into
+real, distinct per-page image-generation prompts using `book.yaml`'s
+`title`/`description`. Read that file when asked to "generate page prompts"
+or "write image prompts" for a book. It never touches `input/` or calls an
+image-generation API itself — it only produces text prompts for the user to
+feed into whatever image generator they use.
+
+There is no single "skill registry" shared by Claude Code, Codex CLI, and
+OpenCode — each tool that has a skills/commands concept looks in its own
+location. `skills/generate-page-prompts.md` plus this AGENTS.md file (which
+every one of those tools reads automatically) is what makes the recipe
+discoverable everywhere. `.claude/skills/generate-page-prompts/SKILL.md` is
+an additional, optional shim that exists only so Claude Code's own `/skills`
+picker lists it by name — it just points back at
+`skills/generate-page-prompts.md` and adds nothing Codex/OpenCode need. If
+you add a similar convenience shim for another tool, keep the actual recipe
+in `skills/generate-page-prompts.md` as the single source of truth and make
+the shim a pointer, not a copy.
+
+## Skill: generate-kdp-metadata
+
+`skills/generate-kdp-metadata.md` is the same pattern applied to Amazon's
+listing form: `python kdp.py metadata books/<name>` deterministically
+scaffolds `metadata.md` from `book.yaml`'s `kdp:` section, and the skill
+tells an agent how to fill in the parts that need actual content (product
+description, keywords, category suggestions) — while explicitly requiring
+it to ask the user for facts it must never guess (author name, copyright
+status, adult-content flag). `.claude/skills/generate-kdp-metadata/SKILL.md`
+is the same kind of Claude-Code-only pointer shim described above.
 
 ## Rules for agents modifying this repo
 

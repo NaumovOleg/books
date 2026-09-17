@@ -1,0 +1,1 @@
+A cheerful group of baby animals — an elephant, a lion cub, a fox, and a bunny — gathered together in a sunny meadow, front and center, facing the viewer, in the theme of "Cute cartoon animals". Full-color children's book cover illustration, vibrant colors, polished digital illustration style, friendly and inviting, professional book cover composition, no text, no watermark.
