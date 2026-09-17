@@ -1,0 +1,107 @@
+"""Book-level checks that aren't about a single image: page count bounds,
+duplicate content, blank pages, and overall PASS/WARNING/FAIL status."""
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from .config import BookConfig
+from .pdf import PdfValidationResult
+
+
+@dataclass
+class Issue:
+    level: str  # "ERROR" | "WARNING"
+    code: str
+    message: str
+
+
+def check_page_count(count: int, config: BookConfig) -> list[Issue]:
+    issues = []
+    if count < config.page_count_min:
+        issues.append(
+            Issue(
+                "ERROR",
+                "page_count_too_low",
+                f"{count} pages found, below configured minimum of {config.page_count_min}",
+            )
+        )
+    if count > config.page_count_max:
+        issues.append(
+            Issue(
+                "ERROR",
+                "page_count_too_high",
+                f"{count} pages found, above configured maximum of {config.page_count_max}",
+            )
+        )
+    return issues
+
+
+def detect_duplicates(content_hashes: list[tuple[str, str]]) -> list[Issue]:
+    """content_hashes: list of (filename, content_hash). Reports WARNING per
+    duplicate group; never removes anything."""
+    by_hash: dict[str, list[str]] = {}
+    for name, h in content_hashes:
+        by_hash.setdefault(h, []).append(name)
+
+    issues = []
+    for h, names in by_hash.items():
+        if len(names) > 1:
+            issues.append(
+                Issue(
+                    "WARNING",
+                    "duplicate_image",
+                    f"Identical images: {', '.join(names)}",
+                )
+            )
+    return issues
+
+
+def check_blank_page(filename: str, nonwhite_fraction: float, config: BookConfig) -> list[Issue]:
+    if nonwhite_fraction >= config.blank_page_min_nonwhite_fraction:
+        return []
+    level = "ERROR" if config.blank_page_action == "fail" else "WARNING"
+    return [
+        Issue(
+            level,
+            "blank_page",
+            f"{filename} is blank or nearly blank "
+            f"({nonwhite_fraction * 100:.4f}% non-white pixels)",
+        )
+    ]
+
+
+def check_pdf(result: PdfValidationResult) -> list[Issue]:
+    issues = []
+    if not result.exists:
+        issues.append(Issue("ERROR", "pdf_missing", "Output PDF does not exist"))
+        return issues
+    if not result.opens:
+        issues.append(Issue("ERROR", "pdf_unreadable", result.error or "PDF failed to open"))
+        return issues
+    if not result.page_count_matches:
+        issues.append(
+            Issue(
+                "ERROR",
+                "pdf_page_count_mismatch",
+                f"PDF has {result.page_count} pages, expected {result.expected_page_count}",
+            )
+        )
+    for p in result.pages:
+        if not p.matches_expected:
+            issues.append(
+                Issue(
+                    "ERROR",
+                    "pdf_page_size_mismatch",
+                    f"Page {p.page_number} is {p.width_in:.3f}x{p.height_in:.3f}in, "
+                    f"expected the configured trim size",
+                )
+            )
+    return issues
+
+
+def overall_status(issues: list[Issue]) -> str:
+    if any(i.level == "ERROR" for i in issues):
+        return "FAILED"
+    if any(i.level == "WARNING" for i in issues):
+        return "WARNING"
+    return "PASS"

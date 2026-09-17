@@ -1,0 +1,25 @@
+title: "Example Coloring Book"
+
+trim_size:
+  width_in: 8.5
+  height_in: 11
+
+dpi: 300
+
+page_count:
+  min: 3
+  max: 100
+
+background: white
+
+color_mode: grayscale
+
+image_fit: contain
+
+blank_page:
+  action: warning          # warning | fail
+  min_nonwhite_fraction: 0.001
+
+output:
+  pdf: true
+  zip: true
