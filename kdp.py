@@ -35,6 +35,23 @@ def _page_digits(n: int) -> int:
     return max(3, len(str(n)))
 
 
+def _page_count_ambiguous_note(config: cfgmod.BookConfig) -> None:
+    if config.page_count_min != config.page_count_max:
+        print(
+            f"Note: page_count.min ({config.page_count_min}) != max "
+            f"({config.page_count_max}) — using max as the target page count. "
+            f"Set both to the same number once you know exactly how many pages "
+            f"this book will have."
+        )
+
+
+def _last_qa_status(book_dir: Path) -> str | None:
+    report_path = book_dir / "qa" / "report.json"
+    if not report_path.exists():
+        return None
+    return json.loads(report_path.read_text()).get("status")
+
+
 def cmd_build(args: argparse.Namespace) -> int:
     book_dir = Path(args.book_dir)
     _ensure_book_dirs(book_dir)
@@ -142,6 +159,7 @@ def cmd_build(args: argparse.Namespace) -> int:
 
     issues += valmod.check_page_count(pages_processed, config)
     issues += valmod.detect_duplicates(content_hashes)
+    issues += valmod.check_prompt_coverage(book_dir / "prompts", pages_processed)
 
     pdf_path = output_dir / "interior.pdf"
     pdf_pages = 0
@@ -238,6 +256,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
     issues += valmod.check_page_count(len(source_paths), config)
     issues += valmod.detect_duplicates(content_hashes)
+    issues += valmod.check_prompt_coverage(book_dir / "prompts", len(source_paths))
 
     pdf_path = output_dir / "interior.pdf"
     if pdf_path.exists():
@@ -263,13 +282,16 @@ def cmd_status(args: argparse.Namespace) -> int:
     output_dir = book_dir / "output"
     qa_dir = book_dir / "qa"
 
-    n_inputs = len(imgmod.discover_images(input_dir))
+    all_inputs = imgmod.discover_images(input_dir)
+    n_interior = len(
+        [p for p in all_inputs if not config.cover_filename or p.name != config.cover_filename]
+    )
     print(f"Book: {config.title}")
     print(f"Path: {book_dir}")
     print(f"Trim size: {config.trim_label} in @ {config.dpi} DPI "
           f"({config.width_px}x{config.height_px} px)")
     print(f"Color mode: {config.color_mode}")
-    print(f"Input images: {n_inputs}")
+    print(f"Interior images: {n_interior}")
     print(f"Cover: {config.cover_filename or 'not set'}")
 
     pdf_path = output_dir / "interior.pdf"
@@ -278,10 +300,17 @@ def cmd_status(args: argparse.Namespace) -> int:
     report_path = qa_dir / "report.json"
     if report_path.exists():
         report = json.loads(report_path.read_text())
-        print(f"Last QA status: {report['status']}")
+        qa_status = report["status"]
+        print(f"Last QA status: {qa_status}")
         print(f"Last pages processed: {report['pages_processed']}")
+        if qa_status != "PASS":
+            print("  ⚠ Not clean — likely placeholder/incomplete content. See qa/report.html.")
     else:
+        qa_status = None
         print("Last QA status: none (never built)")
+
+    if (book_dir / "metadata.md").exists() and qa_status != "PASS":
+        print("  ⚠ metadata.md exists but last build wasn't clean — it may describe content that isn't final yet.")
     return 0
 
 
@@ -302,6 +331,7 @@ def cmd_prompts(args: argparse.Namespace) -> int:
             "Note: book.yaml has no 'description' set — prompts fall back to the "
             "title only. Add a description for more specific prompts."
         )
+    _page_count_ambiguous_note(config)
     return 0
 
 
@@ -317,6 +347,20 @@ def cmd_metadata(args: argparse.Namespace) -> int:
         print(
             "Note: book.yaml kdp.author is not set — fill it in before publishing; "
             "never guess an author name."
+        )
+    _page_count_ambiguous_note(config)
+
+    qa_status = _last_qa_status(book_dir)
+    if qa_status is None:
+        print(
+            "Note: no build yet (qa/report.json missing) — metadata should describe "
+            "the final book, not placeholder content. Run `kdp.py build` first once "
+            "real pages are in input/."
+        )
+    elif qa_status != "PASS":
+        print(
+            f"Note: last build status was {qa_status} — this metadata may be describing "
+            f"placeholder/incomplete content. Re-run after a clean build."
         )
     return 0
 

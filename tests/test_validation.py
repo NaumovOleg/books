@@ -1,9 +1,12 @@
+import tempfile
 import unittest
+from pathlib import Path
 
 from src.config import BookConfig
 from src.validation import (
     check_blank_page,
     check_page_count,
+    check_prompt_coverage,
     detect_duplicates,
     overall_status,
 )
@@ -62,6 +65,37 @@ class TestValidation(unittest.TestCase):
     def test_blank_page_fail_when_configured(self):
         issues = check_blank_page("x.png", 0.0, make_config(blank_page_action="fail"))
         self.assertEqual(issues[0].level, "ERROR")
+
+    def test_prompt_coverage_no_prompts_dir(self):
+        self.assertEqual(check_prompt_coverage(Path("/nonexistent/prompts"), 10), [])
+
+    def test_prompt_coverage_matching_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prompts_dir = Path(tmp) / "prompts"
+            prompts_dir.mkdir()
+            for i in range(3):
+                (prompts_dir / f"{i:03d}.md").write_text("x")
+            self.assertEqual(check_prompt_coverage(prompts_dir, 3), [])
+
+    def test_prompt_coverage_mismatch_warns(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prompts_dir = Path(tmp) / "prompts"
+            prompts_dir.mkdir()
+            for i in range(5):
+                (prompts_dir / f"{i:03d}.md").write_text("x")
+            issues = check_prompt_coverage(prompts_dir, 3)
+            self.assertEqual(len(issues), 1)
+            self.assertEqual(issues[0].level, "WARNING")
+            self.assertEqual(issues[0].code, "prompt_count_mismatch")
+
+    def test_prompt_coverage_ignores_cover_md(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            prompts_dir = Path(tmp) / "prompts"
+            prompts_dir.mkdir()
+            for i in range(3):
+                (prompts_dir / f"{i:03d}.md").write_text("x")
+            (prompts_dir / "cover.md").write_text("x")
+            self.assertEqual(check_prompt_coverage(prompts_dir, 3), [])
 
     def test_overall_status_pass(self):
         self.assertEqual(overall_status([]), "PASS")

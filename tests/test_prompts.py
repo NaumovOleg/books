@@ -3,7 +3,13 @@ import unittest
 from pathlib import Path
 
 from src.config import BookConfig
-from src.prompts import generate_cover_prompt, generate_prompts, render_cover_prompt, render_prompt
+from src.prompts import (
+    _resolved_consistency,
+    generate_cover_prompt,
+    generate_prompts,
+    render_cover_prompt,
+    render_prompt,
+)
 
 
 def make_config(**overrides):
@@ -39,7 +45,29 @@ class TestPrompts(unittest.TestCase):
 
     def test_falls_back_to_title_when_no_description(self):
         text = render_prompt("Cute Animals", "", "Simple line art.")
-        self.assertIn('theme of "Cute Animals"', text)
+        self.assertIn("Theme: Cute Animals.", text)
+
+    def test_render_includes_consistency_fields_when_set(self):
+        consistency = {
+            "character_style": "same kawaii cat illustration style throughout the book",
+            "line_style": "consistent thick smooth outlines on every page",
+            "complexity": "medium",
+            "target_age": "kids and families",
+            "aspect_ratio": "8.5:11 portrait",
+        }
+        text = render_prompt("Cats", "Kawaii cats", "Line art.", consistency)
+        self.assertIn("Character style: same kawaii cat illustration style throughout the book.", text)
+        self.assertIn("Line style: consistent thick smooth outlines on every page.", text)
+        self.assertIn("Complexity: medium.", text)
+        self.assertIn("Target audience: kids and families.", text)
+        self.assertIn("Aspect ratio: 8.5:11 portrait.", text)
+
+    def test_render_omits_blank_consistency_fields(self):
+        text = render_prompt("Cats", "Kawaii cats", "Line art.", {"complexity": "medium"})
+        self.assertIn("Complexity: medium.", text)
+        self.assertNotIn("Character style:", text)
+        self.assertNotIn("Line style:", text)
+        self.assertNotIn("Target audience:", text)
 
     def test_output_is_pure_content_no_header_or_comment(self):
         text = render_prompt("Cute Animals", "Baby animals", "Simple line art.")
@@ -113,6 +141,62 @@ class TestPrompts(unittest.TestCase):
 
             self.assertEqual(generate_cover_prompt(book_dir, config, force=True), "created")
             self.assertNotEqual(cover_path.read_text(encoding="utf-8"), "hand-edited cover prompt")
+
+    def test_aspect_ratio_auto_derived_from_trim_size_when_blank(self):
+        config = make_config(width_in=8.5, height_in=11, consistency={})
+        self.assertEqual(_resolved_consistency(config)["aspect_ratio"], "8.5:11 portrait")
+
+    def test_aspect_ratio_landscape_when_wider_than_tall(self):
+        config = make_config(width_in=11, height_in=8.5, consistency={})
+        self.assertEqual(_resolved_consistency(config)["aspect_ratio"], "11:8.5 landscape")
+
+    def test_aspect_ratio_explicit_value_not_overridden(self):
+        config = make_config(consistency={"aspect_ratio": "1:1 square"})
+        self.assertEqual(_resolved_consistency(config)["aspect_ratio"], "1:1 square")
+
+    def test_generate_prompts_includes_consistency_from_config(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp)
+            config = make_config(
+                page_count_max=1, consistency={"character_style": "same kawaii cat"}
+            )
+            generate_prompts(book_dir, config)
+            text = (book_dir / "prompts" / "001.md").read_text(encoding="utf-8")
+            self.assertIn("Character style: same kawaii cat.", text)
+            self.assertIn("Aspect ratio: 8.5:11 portrait.", text)
+
+    def test_long_prompt_truncated_to_max_chars(self):
+        long_style = "Very detailed style descriptor. " * 40  # way over 1000 chars
+        text = render_prompt("Cats", "Kawaii cats", long_style, max_chars=1000)
+        self.assertLessEqual(len(text), 1000)
+        self.assertTrue(text.startswith("[SUBJECT"))
+
+    def test_truncation_drops_style_before_theme(self):
+        long_style = "Very detailed style descriptor. " * 40
+        text = render_prompt("Cats", "A short theme", long_style, max_chars=400)
+        self.assertIn("Theme: A short theme.", text)
+
+    def test_max_chars_zero_disables_cap(self):
+        long_style = "Very detailed style descriptor. " * 40
+        text = render_prompt("Cats", "Kawaii cats", long_style, max_chars=0)
+        self.assertGreater(len(text), 1000)
+        self.assertIn(long_style.strip().rstrip("."), text)
+
+    def test_short_prompt_untouched_by_cap(self):
+        text = render_prompt("Cats", "Kawaii cats", "Simple line art.", max_chars=1000)
+        self.assertEqual(text, render_prompt("Cats", "Kawaii cats", "Simple line art.", max_chars=0))
+
+    def test_generate_prompts_respects_config_prompt_max_chars(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp)
+            config = make_config(
+                page_count_max=1,
+                style="Very detailed style descriptor. " * 40,
+                prompt_max_chars=200,
+            )
+            generate_prompts(book_dir, config)
+            text = (book_dir / "prompts" / "001.md").read_text(encoding="utf-8")
+            self.assertLessEqual(len(text), 200)
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 ---
 name: generate-page-prompts
-description: Generates one distinct AI-image-generation prompt per interior page of a KDP coloring book, from that book's book.yaml (title/description/page_count). Use when the user asks to generate page prompts, write image prompts, or fill in prompts for a book under books/. Scaffolds books/<name>/prompts/*.md via `python kdp.py prompts <book_dir>`, then fills in each page's [SUBJECT] placeholder with a distinct, on-theme idea.
+description: Generates one distinct AI-image-generation prompt per interior page of a KDP coloring book, from that book's book.yaml (title/description/style/consistency/prompt_max_chars/page_count). Use when the user asks to generate page prompts, write image prompts, keep a consistent character/style across pages, fix a prompt that's too long for their image generator, or fill in prompts for a book under books/. Scaffolds books/<name>/prompts/*.md via `python kdp.py prompts <book_dir>`, then fills in each page's [SUBJECT] placeholder with a distinct, on-theme idea.
 ---
 
 Read and follow `skills/generate-page-prompts.md` at the project root. That

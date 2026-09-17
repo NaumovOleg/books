@@ -1,0 +1,91 @@
+title: "50 Cozy Kawaii Cat Scenes to Color"
+
+description:
+  A charming collection of 50 cozy everyday scenes featuring adorable kawaii cats.
+  Each page shows a cute cat enjoying a warm, playful, or relaxing moment in a
+  cozy setting such as a bedroom, kitchen, café, garden, bookstore, reading nook,
+  picnic, or rainy day window. Simple expressive characters, friendly faces,
+  cozy objects, plants, food, books, mugs, blankets, and small decorative details.
+  Designed as an easy and enjoyable coloring book with clear shapes and plenty
+  of open spaces for coloring.
+
+style:
+  Clean black-and-white coloring book line art, cute kawaii cartoon aesthetic,
+  adorable friendly cats with expressive faces, thick smooth bold outlines,
+  consistent line weight, simple recognizable shapes, large open coloring areas,
+  balanced composition, cozy wholesome atmosphere, moderate decorative detail,
+  crisp vector-like linework, professional printable coloring page,
+  centered composition, white background, portrait orientation,
+  high contrast, sharp clean contours, no color, no gray, no shading,
+  no gradients, no solid black filled areas, no cross-hatching,
+  no excessive tiny details, no clutter, no text, no letters, no numbers,
+  no captions, no border, no watermark, no logo.
+
+trim_size:
+  width_in: 8.5
+  height_in: 11
+
+consistency:
+  character_style: "same kawaii cat illustration style throughout the book"
+  line_style: "consistent thick smooth outlines on every page"
+  complexity: "medium"
+  target_age: "kids and families"
+  aspect_ratio: "3:4 portrait"
+
+dpi: 300
+page_count:
+  min: 50
+  max: 50
+background: white
+color_mode: grayscale
+image_fit: contain
+blank_page:
+  action: warning
+  min_nonwhite_fraction: 0.001
+
+output:
+  pdf: true # output/interior.pdf — required for KDP upload
+  zip: true # output/interior.zip — same PDF, zipped, for easy transfer
+cover: "cover.png"
+kdp:
+  language: english
+
+  subtitle: ""
+
+  author:
+    first_name: Oleg
+    last_name: Naumov
+
+  contributors: []
+
+  series:
+    title: ""
+    number: ""
+
+  edition_number: ""
+  is_public_domain: false
+
+  is_adult_content: false
+
+  reading_age:
+    min: 4
+    max: 8
+
+  primary_marketplace: us
+
+  categories:
+    - "Children's Books > Activities, Crafts & Games > Coloring Books"
+    - "Children's Books > Animals"
+    - "Children's Books > Education & Reference > Preschool"
+
+  keywords:
+    - "baby animals coloring book"
+    - "coloring book for toddlers"
+    - "cute animal coloring pages"
+    - "preschool activity book"
+    - "kids coloring book gift"
+    - "animal coloring book ages 4-8"
+    - "easy coloring pages for children"
+
+  low_content_book: false
+  large_print: false

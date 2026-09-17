@@ -12,6 +12,26 @@ books/my-book/output/interior.pdf   ← upload this to KDP
 books/my-book/qa/report.html        ← human-readable QA report
 ```
 
+## Recommended order of operations
+
+Metadata should describe the *final* book, not a placeholder — do these in
+order:
+
+1. Set `title`, `description`, `style`, and pin `page_count.min == max` to
+   the exact number of pages this book will have.
+2. `python kdp.py prompts books/my-book` — scaffold page prompts (and a
+   cover prompt, if `cover` is set).
+3. Generate images from those prompts elsewhere, and drop the results into
+   `input/` — one real image per prompt file.
+4. `python kdp.py build books/my-book` — check `qa/report.html`, fix
+   anything flagged, rebuild until status is `PASS`.
+5. `python kdp.py metadata books/my-book` — only now write the KDP listing
+   copy, once the interior is final.
+
+`kdp.py status` will call out when this order was skipped — e.g. when
+`metadata.md` exists but the last build wasn't clean, or when the number of
+prompt files doesn't match the number of interior images.
+
 ## Install
 
 ```
@@ -85,11 +105,30 @@ python kdp.py prompts  books/my-book   # scaffold per-page image-gen prompts (se
 ## Generating page prompts
 
 If you don't have artwork yet, `python kdp.py prompts books/my-book` reads
-`title`, `description`, and `page_count.max` from `book.yaml` and writes one
-markdown file per page to `books/my-book/prompts/001.md ... NNN.md`, each
-with a ready-to-use base prompt and a `[SUBJECT]` placeholder. It's
-deterministic and needs no AI API call. Reruns never overwrite a prompt file
-you've already edited (pass `--force` to regenerate everything).
+`title`, `description`, `style`, `consistency`, and `page_count.max` from
+`book.yaml` and writes one markdown file per page to
+`books/my-book/prompts/001.md ... NNN.md`, each with a ready-to-use,
+clearly labeled base prompt and a `[SUBJECT]` placeholder:
+
+```
+[SUBJECT — ...]. Theme: <description>. Character style: <consistency.character_style>. Line style: <consistency.line_style>. Complexity: <consistency.complexity>. Target audience: <consistency.target_age>. Aspect ratio: <consistency.aspect_ratio>. Style: <style>.
+```
+
+`consistency`'s fields are all optional and blank ones are simply left out
+(`aspect_ratio` auto-derives from `trim_size` if you don't set one) — fill
+them in when you want a specific recurring character/style locked in across
+every page, e.g. `character_style: "same kawaii cat illustration style
+throughout the book"`.
+
+Many image-generation tools reject prompts over a certain length. Set
+`prompt_max_chars` (default 1000) to whatever your tool requires — long
+prompts get trimmed from the end (the generic `Style:` text goes first,
+never the subject or theme), with headroom already reserved for the
+`[SUBJECT]` text you'll fill in afterward. Set it to `0` to disable the cap.
+
+It's deterministic and needs no AI API call. Reruns never overwrite a
+prompt file you've already edited (pass `--force` to regenerate
+everything).
 
 To have an AI coding agent (Claude Code, Codex CLI, OpenCode) fill in each
 page's `[SUBJECT]` with a distinct, on-theme idea, point it at

@@ -83,6 +83,16 @@ it to ask the user for facts it must never guess (author name, copyright
 status, adult-content flag). `.claude/skills/generate-kdp-metadata/SKILL.md`
 is the same kind of Claude-Code-only pointer shim described above.
 
+## Recommended order of operations (for a book, not the codebase)
+
+`book.yaml` (title/description/style, `page_count.min == max`) → `prompts`
+→ generate images externally → `input/` → `build` until QA is `PASS` →
+`metadata`. Writing `metadata.md` before a clean build describes content
+that isn't final yet; `kdp.py status` flags this, and
+`validation.check_prompt_coverage` flags a prompt-count vs. image-count
+mismatch. See README.md's "Recommended order of operations" for the
+user-facing version of this.
+
 ## Rules for agents modifying this repo
 
 - **Never modify files under any `books/*/input/`.** Those are the user's

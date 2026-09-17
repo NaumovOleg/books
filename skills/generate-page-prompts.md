@@ -32,6 +32,19 @@ or fill in prompts for a book under `books/`.
   cover. When it's set, also generate `prompts/cover.md` using `cover_style`
   instead of `style` — covers are typically full color and more polished
   even when the interior is plain black-and-white line art.
+- `consistency` in `book.yaml` (`character_style`, `line_style`,
+  `complexity`, `target_age`, `aspect_ratio`) holds extra hints that get
+  labeled and appended to every generated prompt, keeping a recurring
+  character/style/audience consistent across all pages. All optional —
+  suggest filling these in when the user wants tighter visual consistency
+  than `style` alone gives (e.g. a specific recurring character), but don't
+  invent values for them yourself; ask what the user wants.
+- `prompt_max_chars` in `book.yaml` (default 1000) caps the generated
+  prompt's length — many image-generation tools reject longer prompts.
+  Long `description`/`style` text gets trimmed from the end (the generic
+  `Style:` boilerplate goes first) to fit. If the user's tool rejects a
+  prompt as too long even so, lower this number in `book.yaml` and rerun
+  with `--force`, don't hand-edit the generated files to shorten them.
 
 ## Steps
 
@@ -44,11 +57,20 @@ or fill in prompts for a book under `books/`.
    This creates `<book_dir>/prompts/001.md ... NNN.md`, one file per page
    (`page_count.max` of them). Each file's entire content is one line —
    the ready-to-paste prompt itself, nothing else (no headers, no HTML
-   comments, no "Prompt:" label):
+   comments, no "Prompt:" label), with every non-blank `book.yaml` field
+   labeled:
 
    ```
-   [SUBJECT — a specific scene or character idea for this page], in the theme of "<description>". <style>
+   [SUBJECT — a specific scene or character idea for this page]. Theme: <description>. Character style: <consistency.character_style>. Line style: <consistency.line_style>. Complexity: <consistency.complexity>. Target audience: <consistency.target_age>. Aspect ratio: <consistency.aspect_ratio>. Style: <style>.
    ```
+
+   Any `consistency` field left blank in `book.yaml` is simply omitted from
+   this line — `aspect_ratio` is the one exception, auto-derived from
+   `trim_size` when blank (e.g. `8.5:11 portrait`). The whole line is
+   trimmed to fit `prompt_max_chars` (default 1000), with headroom already
+   reserved for the `[SUBJECT]` text you'll fill in next — keep that
+   subject phrase under ~100-120 characters so the filled-in file stays
+   under the cap.
 
    Rerunning this command is safe — it never overwrites a `prompts/*.md`
    file that already exists. Use `--force` only if the user explicitly asks

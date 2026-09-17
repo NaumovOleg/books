@@ -146,3 +146,10 @@ kdp:
 
   low_content_book: false
   large_print: false
+
+consistency:
+  character_style: "same kawaii cat illustration style throughout the book"
+  line_style: "consistent thick smooth outlines on every page"
+  complexity: "medium"
+  target_age: "kids and families"
+  aspect_ratio: "8.5:11 portrait"

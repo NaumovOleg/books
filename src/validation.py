@@ -3,6 +3,7 @@ duplicate content, blank pages, and overall PASS/WARNING/FAIL status."""
 from __future__ import annotations
 
 from dataclasses import dataclass
+from pathlib import Path
 
 from .config import BookConfig
 from .pdf import PdfValidationResult
@@ -54,6 +55,27 @@ def detect_duplicates(content_hashes: list[tuple[str, str]]) -> list[Issue]:
                 )
             )
     return issues
+
+
+def check_prompt_coverage(prompts_dir: Path, pages_processed: int) -> list[Issue]:
+    """If a prompts/ folder exists (from `kdp.py prompts`), flag when the
+    number of planned page prompts doesn't match the number of interior
+    images actually found — usually means some planned pages were never
+    generated, or extra images got added without matching prompts."""
+    if not prompts_dir.exists():
+        return []
+    prompt_count = len([p for p in prompts_dir.glob("*.md") if p.stem != "cover"])
+    if prompt_count == 0 or prompt_count == pages_processed:
+        return []
+    return [
+        Issue(
+            "WARNING",
+            "prompt_count_mismatch",
+            f"{prompt_count} prompt files in {prompts_dir.name}/ but {pages_processed} "
+            f"interior images found — check for planned pages that were never generated "
+            f"(or generated images with no matching prompt).",
+        )
+    ]
 
 
 def check_blank_page(filename: str, nonwhite_fraction: float, config: BookConfig) -> list[Issue]:

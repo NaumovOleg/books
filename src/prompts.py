@@ -1,9 +1,9 @@
 """Deterministic per-page image-generation prompt scaffolding.
 
-Reads title/description/style/page_count from a book's config and writes
-one prompt file per page into <book>/prompts/. No AI calls: each file's
-entire content is a ready-to-paste-into-another-AI prompt with a [SUBJECT]
-placeholder for a human (or an AI coding agent, per
+Reads title/description/style/consistency/page_count from a book's config
+and writes one prompt file per page into <book>/prompts/. No AI calls: each
+file's entire content is a ready-to-paste-into-another-AI prompt with a
+[SUBJECT] placeholder for a human (or an AI coding agent, per
 skills/generate-page-prompts.md) to replace with page-specific content —
 no headers, no comments, nothing but the prompt text itself.
 """
@@ -14,21 +14,94 @@ from pathlib import Path
 from .config import BookConfig
 
 
-def render_prompt(title: str, description: str, style: str) -> str:
-    theme = description.strip() or title
-    return (
-        f"[SUBJECT — a specific scene or character idea for this page], "
-        f"in the theme of \"{theme}\". {style}\n"
-    )
+def _resolved_consistency(config: BookConfig) -> dict:
+    """config.consistency with aspect_ratio auto-derived from trim_size
+    when the user hasn't set one explicitly."""
+    consistency = dict(config.consistency)
+    if not consistency.get("aspect_ratio"):
+        def fmt(n: float) -> str:
+            return f"{n:g}"
+        orientation = "portrait" if config.height_in >= config.width_in else "landscape"
+        consistency["aspect_ratio"] = (
+            f"{fmt(config.width_in)}:{fmt(config.height_in)} {orientation}"
+        )
+    return consistency
 
 
-def render_cover_prompt(title: str, description: str, cover_style: str) -> str:
+def _labeled(pairs: list[tuple[str, str]]) -> str:
+    return " ".join(f"{label}: {value.strip().rstrip('.')}." for label, value in pairs if value and value.strip())
+
+
+# The scaffolded [SUBJECT] placeholder is much shorter than the real
+# subject text that eventually replaces it. Reserve room for that swap so
+# a file that fits max_chars *now* still fits after a human/agent fills in
+# the subject — trimming against len(placeholder) alone would leave a
+# borderline file that goes back over the limit the moment a longer
+# subject is typed in.
+_SUBJECT_LENGTH_RESERVE = 120
+
+
+def _fit_to_budget(prefix: str, body: str, max_chars: int) -> str:
+    """prefix + body, trimmed to fit max_chars total (0 disables the cap),
+    with headroom reserved for the final [SUBJECT] text. Trims from the end
+    of body at a word boundary — body's labels are ordered
+    least-essential-last (Style last), so this drops the generic style
+    boilerplate before ever touching the subject or theme."""
+    if not max_chars:
+        return f"{prefix}{body}\n"
+    budget = max(max_chars - len(prefix) - _SUBJECT_LENGTH_RESERVE - 1, 0)  # -1 for the trailing newline
+    if len(body) > budget:
+        cut = body[:budget]
+        if " " in cut:
+            cut = cut.rsplit(" ", 1)[0]
+        body = cut.rstrip(" ,;:.")
+    return f"{prefix}{body}\n"
+
+
+def render_prompt(
+    title: str,
+    description: str,
+    style: str,
+    consistency: dict | None = None,
+    max_chars: int = 1000,
+) -> str:
+    consistency = consistency or {}
     theme = description.strip() or title
-    return (
-        f"[SUBJECT — a front-cover illustration concept: the book's main "
-        f"character(s) and theme, composed for a book cover], "
-        f"in the theme of \"{theme}\". {cover_style}\n"
+    body = _labeled([
+        ("Theme", theme),
+        ("Character style", consistency.get("character_style", "")),
+        ("Line style", consistency.get("line_style", "")),
+        ("Complexity", consistency.get("complexity", "")),
+        ("Target audience", consistency.get("target_age", "")),
+        ("Aspect ratio", consistency.get("aspect_ratio", "")),
+        ("Style", style),
+    ])
+    prefix = "[SUBJECT — a specific scene or character idea for this page]. "
+    return _fit_to_budget(prefix, body, max_chars)
+
+
+def render_cover_prompt(
+    title: str,
+    description: str,
+    cover_style: str,
+    consistency: dict | None = None,
+    max_chars: int = 1000,
+) -> str:
+    consistency = consistency or {}
+    theme = description.strip() or title
+    body = _labeled([
+        ("Theme", theme),
+        ("Character style", consistency.get("character_style", "")),
+        ("Complexity", consistency.get("complexity", "")),
+        ("Target audience", consistency.get("target_age", "")),
+        ("Aspect ratio", consistency.get("aspect_ratio", "")),
+        ("Style", cover_style),
+    ])
+    prefix = (
+        "[SUBJECT — a front-cover illustration concept: the book's main "
+        "character(s) and theme, composed for a book cover]. "
     )
+    return _fit_to_budget(prefix, body, max_chars)
 
 
 def generate_prompts(book_dir: Path, config: BookConfig, force: bool = False) -> tuple[int, int, int]:
@@ -38,6 +111,7 @@ def generate_prompts(book_dir: Path, config: BookConfig, force: bool = False) ->
     prompts_dir = book_dir / "prompts"
     prompts_dir.mkdir(parents=True, exist_ok=True)
 
+    consistency = _resolved_consistency(config)
     total = config.page_count_max
     digits = max(3, len(str(total)))
     created = skipped = 0
@@ -48,7 +122,10 @@ def generate_prompts(book_dir: Path, config: BookConfig, force: bool = False) ->
             skipped += 1
             continue
         path.write_text(
-            render_prompt(config.title, config.description, config.style), encoding="utf-8"
+            render_prompt(
+                config.title, config.description, config.style, consistency, config.prompt_max_chars
+            ),
+            encoding="utf-8",
         )
         created += 1
 
@@ -68,8 +145,11 @@ def generate_cover_prompt(book_dir: Path, config: BookConfig, force: bool = Fals
     if path.exists() and not force:
         return "skipped"
 
+    consistency = _resolved_consistency(config)
     path.write_text(
-        render_cover_prompt(config.title, config.description, config.cover_style),
+        render_cover_prompt(
+            config.title, config.description, config.cover_style, consistency, config.prompt_max_chars
+        ),
         encoding="utf-8",
     )
     return "created"

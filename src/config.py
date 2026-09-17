@@ -23,6 +23,7 @@ DEFAULTS = {
     "description": "",
     "style": DEFAULT_PROMPT_STYLE,
     "cover_style": DEFAULT_COVER_STYLE,
+    "prompt_max_chars": 1000,
     "trim_size": {"width_in": 8.5, "height_in": 11},
     "dpi": 300,
     "page_count": {"min": 24, "max": 100},
@@ -32,6 +33,13 @@ DEFAULTS = {
     "blank_page": {"action": "warning", "min_nonwhite_fraction": 0.001},
     "output": {"pdf": True, "zip": True},
     "cover": "",
+    "consistency": {
+        "character_style": "",
+        "line_style": "",
+        "complexity": "",
+        "target_age": "",
+        "aspect_ratio": "",
+    },
     "kdp": {
         "language": "english",
         "subtitle": "",
@@ -73,6 +81,13 @@ description: ""
 # etc.) — this is what keeps every page visually consistent. Change it if
 # your book isn't a plain black-and-white line-art coloring book.
 style: "{style}"
+
+# Many image-generation tools reject prompts longer than this many
+# characters. `python kdp.py prompts` trims the generated prompt to fit —
+# it drops from the end (the generic `Style:` text first, since that's the
+# least essential part) rather than cutting off the `[SUBJECT]`/`Theme:`.
+# Set to 0 to disable the cap entirely.
+prompt_max_chars: 1000
 
 # Physical page size in inches. 8.5 x 11 is the standard KDP coloring-book
 # trim size. Only change this if you are deliberately targeting a different
@@ -141,6 +156,29 @@ cover: ""
 # more polished/illustrative than the interior `style` above, since KDP
 # covers are typically full color even for a black-and-white interior.
 cover_style: "{cover_style}"
+
+# Extra consistency hints that `python kdp.py prompts` labels and appends
+# to every generated prompt (interior pages AND the cover), on top of
+# `description`/`style` above. All optional — a blank field is simply left
+# out of the generated prompt text.
+consistency:
+  # A recurring main character/art style to keep identical across every
+  # page, e.g. "same kawaii cat illustration style throughout the book".
+  character_style: ""
+
+  # How outlines should look, e.g. "consistent thick smooth outlines on
+  # every page".
+  line_style: ""
+
+  # Coloring difficulty, e.g. "simple", "medium", "detailed".
+  complexity: ""
+
+  # Who this book is for, e.g. "kids and families", "adults", "toddlers".
+  target_age: ""
+
+  # Leave blank to auto-derive from trim_size (e.g. "8.5:11 portrait").
+  # Set explicitly only if you want different wording in prompts.
+  aspect_ratio: ""
 
 # Amazon KDP listing fields, matching KDP's own "Paperback Details" setup
 # page field-for-field. `python kdp.py metadata <book_dir>` reads this
@@ -252,6 +290,8 @@ class BookConfig:
     description: str = ""
     style: str = DEFAULT_PROMPT_STYLE
     cover_style: str = DEFAULT_COVER_STYLE
+    prompt_max_chars: int = 1000
+    consistency: dict = field(default_factory=dict)
     kdp: dict = field(default_factory=dict)
     raw: dict = field(default_factory=dict)
 
@@ -300,6 +340,7 @@ def load_config(book_dir: Path) -> BookConfig:
         description=cfg.get("description") or "",
         style=cfg.get("style") or DEFAULT_PROMPT_STYLE,
         cover_style=cfg.get("cover_style") or DEFAULT_COVER_STYLE,
+        prompt_max_chars=int(cfg["prompt_max_chars"]),
         width_in=float(cfg["trim_size"]["width_in"]),
         height_in=float(cfg["trim_size"]["height_in"]),
         dpi=int(cfg["dpi"]),
@@ -315,6 +356,7 @@ def load_config(book_dir: Path) -> BookConfig:
         output_pdf=bool(cfg["output"]["pdf"]),
         output_zip=bool(cfg["output"]["zip"]),
         cover_filename=(cfg.get("cover") or "").strip() or None,
+        consistency=cfg.get("consistency") or {},
         kdp=cfg.get("kdp") or {},
         raw=cfg,
     )
