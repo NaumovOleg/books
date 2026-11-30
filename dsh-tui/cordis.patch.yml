@@ -1,0 +1,20 @@
+# The dsh-tui bundle patch: an interactive terminal coding agent over dsh-base.
+# Same substrate as the headless profile, plus tui-runner instead of the one-shot
+# driver. See the shipped headless bundle for the reference shape.
+
+- id: system-prompt
+  config:
+    personaPrefix: >-
+      You are a coding agent powered by the {{model}} model, running
+      interactively in the user's terminal. Answer in the user's language.
+
+- id: tools
+  config:
+    mode: !!js process.env.DSH_TOOLS_MODE
+
+- insert:
+    - id: tui-runner
+      name: "@deepseek-ai/dsh-tui"
+
+- id: hmr
+  disabled: true

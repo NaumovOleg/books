@@ -1,6 +1,5 @@
-"""Shared helpers for iterating a book's prompts/*.md files, used by any
-script that sends prompts off to an image generator (colorbliss.py,
-firefly.py)."""
+"""Shared helpers for iterating a book's prompts/*.md files, used by
+firefly.py to send prompts off to an image generator."""
 from __future__ import annotations
 
 from pathlib import Path

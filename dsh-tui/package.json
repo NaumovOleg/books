@@ -1,0 +1,22 @@
+{
+  "name": "@deepseek-ai/dsh-tui",
+  "description": "dsh TUI bundle: an interactive terminal coding agent over dsh-base",
+  "version": "0.2.0-rc.2",
+  "private": true,
+  "type": "module",
+  "main": "index.js",
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml"
+  ],
+  "peerDependencies": {
+    "@deepseek-ai/dsh-agent": "0.2.0-rc.2",
+    "@deepseek-ai/dsh-brand": "0.2.0-rc.2",
+    "@deepseek-ai/dsh-llm": "0.2.0-rc.2"
+  }
+}

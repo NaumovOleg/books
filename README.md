@@ -112,7 +112,6 @@ command's own flags). There's no separate scripts/task file: this table
 |---|---|
 | `python kdp.py prompts books/my-book` | Scaffold per-page image-gen prompts from `book.yaml` |
 | `python kdp.py firefly books/my-book` | Send those prompts to Adobe Firefly, download results into `input/` |
-| `python kdp.py generate books/my-book --folder-id … --folder-slug …` | Same, but for colorbliss.com |
 | `python kdp.py build books/my-book` | Build `output/interior.pdf` + QA report from `input/` |
 | `python kdp.py validate books/my-book` | Check inputs + existing output, no rebuild |
 | `python kdp.py status books/my-book` | Config summary + last QA status |
@@ -121,7 +120,7 @@ command's own flags). There's no separate scripts/task file: this table
 
 See [Generating page prompts](#generating-page-prompts) and [Generating
 images automatically](#generating-images-automatically) for the `prompts`
-→ `firefly`/`generate` → `build` pipeline in detail.
+→ `firefly` → `build` pipeline in detail.
 
 ## Generating page prompts
 
@@ -169,10 +168,10 @@ vendor-specific plugin, so it works the same in any of them.
 ## Generating images automatically
 
 Once `prompts/*.md` are filled in (subjects written, no `[SUBJECT]`
-placeholders left), two commands can send them to an image generator and
-drop the results straight into `input/` for you — no manual copy-paste.
+placeholders left), `kdp.py firefly` sends them to an image generator and
+drops the results straight into `input/` for you — no manual copy-paste.
 
-### `kdp.py firefly` — Adobe Firefly (recommended)
+### `kdp.py firefly` — Adobe Firefly
 
 Official, documented Adobe API. Needs a Firefly Services credential from
 the [Adobe Developer Console](https://developer.adobe.com/console): copy
@@ -187,21 +186,6 @@ python kdp.py firefly books/my-book
 `--start N` resumes from page N if a run gets interrupted; `--delay`
 controls seconds between requests (default 2). `prompts/cover.md` is
 included by default — pass `--no-include-cover` to skip it.
-
-### `kdp.py generate` — colorbliss.com
-
-**Not an official API** — a request captured from a logged-in browser
-session (DevTools → Network → the folder's POST → Copy), so it's fragile:
-the cookie expires hourly and `next-action`/`x-deployment-id` break on
-colorbliss's next redeploy. It also doesn't parse the response yet — raw
-replies land in `work/colorbliss_responses/<page>.txt` for inspection.
-Prefer `firefly` unless you specifically need colorbliss.
-
-```
-python kdp.py generate books/my-book --folder-id <uuid> --folder-slug <slug>
-```
-
-Same `.env` file, `COLORBLISS_*` variables (see `.env.example`).
 
 ## Generating KDP listing metadata
 

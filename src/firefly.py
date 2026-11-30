@@ -1,10 +1,8 @@
 """Batch text-to-image generation via Adobe's official Firefly Services API
 (OAuth2 client-credentials + the synchronous v3 images/generate endpoint —
-https://developer.adobe.com/firefly-services/docs/firefly-api/). Unlike
-colorbliss.py this is a documented, stable API: no browser-captured cookie,
-no deployment-hash that breaks on redeploy. Credentials come from a Firefly
-Services project in the Adobe Developer Console and are read from the
-environment (.env), never hardcoded.
+https://developer.adobe.com/firefly-services/docs/firefly-api/). A documented,
+stable API: credentials come from a Firefly Services project in the Adobe
+Developer Console and are read from the environment (.env), never hardcoded.
 """
 from __future__ import annotations
 
