@@ -1,5 +1,5 @@
-"""Shared helpers for iterating a book's prompts/*.md files, used by
-firefly.py to send prompts off to an image generator."""
+"""Shared helpers for iterating a book's prompts/*.md files, used by the
+optional image generators (recraft.py, firefly.py)."""
 from __future__ import annotations
 
 from pathlib import Path

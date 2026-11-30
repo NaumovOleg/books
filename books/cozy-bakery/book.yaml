@@ -1,0 +1,102 @@
+title: "Cozy Bakery Coloring Book"
+
+description: >-
+  Cozy bakery scenes: charming storefronts, display cases full of cakes and
+  pastries, fresh bread, cupcakes, coffee, and friendly bakers, with bold simple
+  shapes and large open areas for relaxing coloring.
+
+style: >-
+  Clean black-and-white coloring book line art, cute cozy cartoon style, bold
+  thick smooth outlines, simple rounded shapes, large open areas, no shading,
+  no gradients, no gray, no solid black fills, no color, no text, no letters,
+  no watermark, white background, centered composition, high contrast, printable.
+
+cover_style: >-
+  Warm, inviting full-color illustration of a charming bakery storefront, soft
+  golden light, cozy hand-drawn storybook style, appealing characters and sweet
+  treats, professional book cover composition, warm palette, no text, no watermark.
+
+trim_size:
+  width_in: 8.5
+  height_in: 11
+
+consistency:
+  character_style: "same warm, cute, rounded cozy illustration style throughout the book"
+  line_style: "consistent bold smooth outlines on every page"
+  complexity: "low to medium — bold and easy, large open areas"
+  target_age: "adults and teens"
+  aspect_ratio: ""
+
+dpi: 300
+page_count:
+  min: 40
+  max: 40
+background: white
+color_mode: grayscale
+image_fit: contain
+blank_page:
+  action: warning
+  min_nonwhite_fraction: 0.001
+
+output:
+  pdf: true # output/interior.pdf — required for KDP upload
+  zip: true # output/interior.zip — same PDF, zipped, for easy transfer
+cover: "cover.png"
+
+kdp:
+  language: english
+
+  subtitle: "Bold & Easy Relaxing Scenes of Cakes, Bread, Coffee, and Sweet Treats for Adults and Teens"
+
+  author:
+    first_name: Oleg
+    last_name: Naumov
+
+  contributors: []
+
+  series:
+    title: ""
+    number: ""
+
+  edition_number: ""
+
+  description: |-
+    Step into a warm neighborhood bakery and color your way through 40 cozy
+    scenes of fresh bread, pretty cakes, cupcakes, coffee, and quiet corners.
+
+    Each page is drawn with bold, easy outlines and large open areas, so you can
+    relax with colored pencils, markers, or crayons without squinting at tiny
+    details. Inside you'll find charming storefronts, display cases full of
+    pastries, bakers at work, rainy-day window seats, picnic baskets, and a
+    friendly bakery cat who keeps showing up for the crumbs.
+
+    Perfect for adults and teens who love cozy, wholesome art, for bakers and
+    bakery lovers, and for anyone who wants a calm, screen-free break with a
+    cup of coffee and something sweet.
+
+  is_public_domain: false
+
+  is_adult_content: false
+
+  reading_age:
+    min: ""
+    max: ""
+
+  primary_marketplace: us
+
+  categories:
+    - "Crafts, Hobbies & Home > Crafts & Hobbies > Coloring Books for Grown-Ups"
+    - "Arts & Photography > Drawing > Coloring Books for Grown-Ups"
+    - "Crafts, Hobbies & Home > Crafts & Hobbies > Baking"
+
+  keywords:
+    - "cozy bakery coloring book for adults"
+    - "bold and easy coloring book for adults"
+    - "relaxing coloring book for women"
+    - "cute bakery coloring pages"
+    - "sweet treats coloring book"
+    - "cozy coloring book for teens"
+    - "adult coloring book gift for bakers"
+
+  low_content_book: false
+  large_print: false

@@ -13,7 +13,8 @@ AI coding tool, no MCP server, and no AI API calls in the production path.
 ## Architecture
 
 ```
-kdp.py            CLI entry point: build / validate / status / clean / prompts / metadata
+kdp.py            CLI entry point: build / validate / status / clean / prompts / metadata /
+                   generate (optional Recraft/Firefly image generation)
 src/config.py      book.yaml loading + defaults (all tunables live here)
 src/images.py      file discovery, natural sort, safe decode, hashing
 src/processing.py  per-image transform: flatten transparency, grayscale,
@@ -26,6 +27,10 @@ src/manifest.py    output/manifest.json writer
 src/reporting.py   qa/report.json and qa/report.html writers
 src/prompts.py     <book>/prompts/*.md scaffolding (see below)
 src/metadata.py    <book>/metadata.md scaffolding (see below)
+src/pagefiles.py   shared prompt-file iteration for the image generators
+src/download.py    shared download of temporary provider image URLs
+src/recraft.py     optional Recraft text-to-image generation (default provider)
+src/firefly.py     optional Adobe Firefly text-to-image generation
 tests/             unittest suite for the above
 skills/            markdown recipes for AI agents (tool-agnostic, not a
                    Claude Code plugin — see skills/generate-page-prompts.md
@@ -46,6 +51,8 @@ python kdp.py status books/<name>     # config + last QA summary
 python kdp.py clean books/<name>      # wipe work/, output/, qa/ only
 python kdp.py prompts books/<name>    # scaffold books/<name>/prompts/*.md (see skill below)
 python kdp.py metadata books/<name>   # scaffold books/<name>/metadata.md (see skill below)
+python kdp.py generate books/<name>   # optional: Recraft (default) or --firefly, into input/
+python kdp.py firefly books/<name>    # legacy alias for generate --firefly
 python -m unittest discover tests     # test suite
 ```
 
@@ -86,12 +93,12 @@ is the same kind of Claude-Code-only pointer shim described above.
 ## Recommended order of operations (for a book, not the codebase)
 
 `book.yaml` (title/description/style, `page_count.min == max`) → `prompts`
-→ generate images externally → `input/` → `build` until QA is `PASS` →
-`metadata`. Writing `metadata.md` before a clean build describes content
-that isn't final yet; `kdp.py status` flags this, and
-`validation.check_prompt_coverage` flags a prompt-count vs. image-count
-mismatch. See README.md's "Recommended order of operations" for the
-user-facing version of this.
+→ `generate` (Recraft by default, or `--firefly`) or generate images
+externally → `input/` → `build` until QA is `PASS` → `metadata`. Writing
+`metadata.md` before a clean build describes content that isn't final yet;
+`kdp.py status` flags this, and `validation.check_prompt_coverage` flags a
+prompt-count vs. image-count mismatch. See README.md's "Recommended order of
+operations" for the user-facing version of this.
 
 ## Rules for agents modifying this repo
 
@@ -112,10 +119,10 @@ user-facing version of this.
   silently skipped. See the `ImageDecodeError` handling in `kdp.py`'s
   `cmd_build`.
 - **Do not add an AI API call to the `build`/`validate`/`status`/`clean`
-  commands.** This pipeline must work with zero network access. An AI layer
-  (title/keyword/description generation, cover prompts) may be added later
-  as a clearly separate, optional command — never a dependency of building
-  the interior PDF.
+  commands.** This pipeline must work with zero network access. Image
+  generation lives only in the separate, explicitly invoked `generate`
+  command (Recraft by default, `--firefly` for Adobe Firefly); it must never
+  become a dependency of building the interior PDF.
 - **Do not introduce MCP-server or agent-framework dependencies.** Any
   coding agent, or a plain terminal, must be able to run
   `python kdp.py build books/my-book` with nothing beyond `requirements.txt`.

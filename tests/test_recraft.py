@@ -1,0 +1,101 @@
+import os
+import unittest
+from unittest.mock import patch
+
+from src.recraft import (
+    DEFAULT_MODEL,
+    build_payload,
+    choose_size,
+    extract_image_url,
+    require_token,
+    resolve_model,
+    resolve_size,
+    resolve_style_id,
+)
+
+
+class TestRecraft(unittest.TestCase):
+    def test_extract_image_url(self):
+        response = {"data": [{"url": "https://example.com/a.png"}]}
+        self.assertEqual(extract_image_url(response), "https://example.com/a.png")
+
+    def test_extract_image_url_raises_when_missing(self):
+        with self.assertRaises(ValueError):
+            extract_image_url({"data": []})
+
+    def test_build_payload_defaults(self):
+        payload = build_payload("a cat", model="recraftv4_1", size="3:4")
+        self.assertEqual(
+            payload,
+            {
+                "prompt": "a cat",
+                "model": "recraftv4_1",
+                "size": "3:4",
+                "image_format": "png",
+                "response_format": "url",
+            },
+        )
+
+    def test_build_payload_includes_style_id(self):
+        payload = build_payload(
+            "a cat", model="recraftv4_1", size="3:4", style_id="style-123"
+        )
+        self.assertEqual(payload["style_id"], "style-123")
+
+    def test_choose_size_matches_portrait_trim(self):
+        self.assertEqual(choose_size(8.5, 11), "3:4")
+
+    def test_choose_size_matches_square_trim(self):
+        self.assertEqual(choose_size(8.5, 8.5), "1:1")
+
+    def test_choose_size_prefers_configured_ratio(self):
+        self.assertEqual(choose_size(8.5, 11, "16:9 landscape"), "16:9")
+
+    def test_choose_size_rounds_unsupported_configured_ratio(self):
+        self.assertEqual(choose_size(8.5, 11, "8.5:11 portrait"), "3:4")
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_resolve_model_defaults(self):
+        self.assertEqual(resolve_model(), DEFAULT_MODEL)
+        self.assertEqual(resolve_model("recraftv4_1_pro"), "recraftv4_1_pro")
+
+    @patch.dict(os.environ, {"RECRAFT_MODEL": "recraftv4_1_flash_v2"}, clear=True)
+    def test_resolve_model_reads_env(self):
+        self.assertEqual(resolve_model(), "recraftv4_1_flash_v2")
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_resolve_style_id_optional(self):
+        self.assertIsNone(resolve_style_id())
+
+    @patch.dict(os.environ, {"RECRAFT_STYLE_ID": "style-123"}, clear=True)
+    def test_resolve_style_id_reads_env(self):
+        self.assertEqual(resolve_style_id(), "style-123")
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_resolve_size_derives_from_trim(self):
+        self.assertEqual(resolve_size(8.5, 11), "3:4")
+
+    @patch.dict(os.environ, {"RECRAFT_IMAGE_SIZE": "16:9"}, clear=True)
+    def test_resolve_size_reads_env(self):
+        self.assertEqual(resolve_size(8.5, 11), "16:9")
+
+    @patch.dict(os.environ, {"RECRAFT_IMAGE_SIZE": "16:9"}, clear=True)
+    def test_resolve_size_cli_wins(self):
+        self.assertEqual(resolve_size(8.5, 11, explicit="2:3"), "2:3")
+
+    @patch.dict(os.environ, {"RECRAFT_API_TOKEN": "canonical"}, clear=True)
+    def test_require_token_prefers_canonical_name(self):
+        self.assertEqual(require_token(), "canonical")
+
+    @patch.dict(os.environ, {"recraft-token": "legacy"}, clear=True)
+    def test_require_token_accepts_legacy_env_key(self):
+        self.assertEqual(require_token(), "legacy")
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_require_token_raises_when_missing(self):
+        with self.assertRaises(SystemExit):
+            require_token()
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """KDP coloring book pipeline. One command builds a print-ready interior PDF
-from a folder of finished page images. No AI calls, no manual per-page steps.
+from a folder of finished page images. The build path makes no AI calls; the
+optional `generate` command can create those images with Recraft (default) or
+Adobe Firefly.
 
     python kdp.py build books/my-book
 """
@@ -23,6 +25,7 @@ from src import metadata as metadatamod
 from src import pdf as pdfmod
 from src import processing as procmod
 from src import prompts as promptsmod
+from src import recraft as recraftmod
 from src import reporting
 from src import validation as valmod
 
@@ -367,6 +370,56 @@ def cmd_metadata(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_generate(args: argparse.Namespace) -> int:
+    book_dir = Path(args.book_dir)
+    _ensure_book_dirs(book_dir)
+    config = cfgmod.load_config(book_dir)
+
+    if not any((book_dir / "prompts").glob("*.md")):
+        print(
+            f"No prompt files in {book_dir / 'prompts'} — run "
+            f"`python kdp.py prompts {book_dir}` first."
+        )
+        return 1
+
+    if args.provider == "recraft":
+        done = recraftmod.generate_book(
+            book_dir,
+            delay=args.delay,
+            start=args.start,
+            limit=args.limit,
+            include_cover=args.include_cover,
+            dry_run=args.dry_run,
+            model=args.model,
+            size=args.size,
+            style_id=args.style_id,
+            width_in=config.width_in,
+            height_in=config.height_in,
+            aspect_ratio_hint=config.consistency.get("aspect_ratio", ""),
+        )
+    else:
+        if args.model or args.size or args.style_id:
+            print(
+                "Note: --model/--size/--style-id are Recraft-only and were "
+                "ignored for Firefly."
+            )
+        done = fireflymod.generate_book(
+            book_dir,
+            delay=args.delay,
+            start=args.start,
+            limit=args.limit,
+            include_cover=args.include_cover,
+            dry_run=args.dry_run,
+        )
+
+    if args.dry_run:
+        print(f"\nDry run complete — no requests sent ({args.provider}).")
+    else:
+        print(f"\nGenerated {done} image(s) with {args.provider}.")
+        print(f"Saved to: {book_dir / 'input'}")
+    return 0
+
+
 def cmd_firefly(args: argparse.Namespace) -> int:
     book_dir = Path(args.book_dir)
     done = fireflymod.generate_book(
@@ -392,6 +445,17 @@ def cmd_clean(args: argparse.Namespace) -> int:
     print(f"Cleaned work/, output/, qa/ in {book_dir}")
     print("input/ left untouched.")
     return 0
+
+
+def _add_generation_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument("--delay", type=float, default=2.0, help="Seconds between requests")
+    parser.add_argument("--start", type=int, default=1, help="Resume from this page number (1-based)")
+    parser.add_argument("--limit", type=int, default=None, help="Generate at most this many pages")
+    parser.add_argument(
+        "--include-cover", action=argparse.BooleanOptionalAction, default=True,
+        help="Also generate prompts/cover.md (default: on; pass --no-include-cover to skip)",
+    )
+    parser.add_argument("--dry-run", action="store_true", help="Build requests but don't send them")
 
 
 def main() -> int:
@@ -429,25 +493,55 @@ def main() -> int:
     )
     p_metadata.set_defaults(func=cmd_metadata)
 
+    p_generate = sub.add_parser(
+        "generate",
+        help=(
+            "Generate page images from prompts/ and download them into input/. "
+            "Recraft is the default provider; pass --firefly for Adobe Firefly."
+        ),
+    )
+    p_generate.add_argument("book_dir")
+    provider = p_generate.add_mutually_exclusive_group()
+    provider.add_argument(
+        "--recraft", dest="provider", action="store_const", const="recraft",
+        help="Use Recraft (default; needs RECRAFT_API_TOKEN in .env)",
+    )
+    provider.add_argument(
+        "--firefly", dest="provider", action="store_const", const="firefly",
+        help="Use Adobe Firefly (needs FIREFLY_CLIENT_ID/FIREFLY_CLIENT_SECRET)",
+    )
+    p_generate.set_defaults(provider="recraft")
+    _add_generation_options(p_generate)
+    p_generate.add_argument(
+        "--model", default=None,
+        help=(
+            "Recraft model (default: RECRAFT_MODEL or recraftv4_1; use "
+            "recraftv4_1_pro for 2K print output)"
+        ),
+    )
+    p_generate.add_argument(
+        "--size", default=None,
+        help=(
+            "Recraft aspect ratio, e.g. 3:4 (default: RECRAFT_IMAGE_SIZE or "
+            "derived from book.yaml trim_size)"
+        ),
+    )
+    p_generate.add_argument(
+        "--style-id", default=None,
+        help="Recraft custom style ID (default: RECRAFT_STYLE_ID)",
+    )
+    p_generate.set_defaults(func=cmd_generate)
+
     p_firefly = sub.add_parser(
         "firefly",
         help=(
-            "Send each page prompt to Adobe Firefly's official text-to-image "
-            "API and download the results into input/. Requires "
-            "FIREFLY_CLIENT_ID/FIREFLY_CLIENT_SECRET — copy .env.example to "
-            ".env and fill them in (from an Adobe Developer Console Firefly "
-            "Services project)."
+            "Legacy alias for `generate --firefly`: send each page prompt to "
+            "Adobe Firefly's official text-to-image API and download the "
+            "results into input/."
         ),
     )
     p_firefly.add_argument("book_dir")
-    p_firefly.add_argument("--delay", type=float, default=2.0, help="Seconds between requests")
-    p_firefly.add_argument("--start", type=int, default=1, help="Resume from this page number (1-based)")
-    p_firefly.add_argument("--limit", type=int, default=None, help="Generate at most this many pages")
-    p_firefly.add_argument(
-        "--include-cover", action=argparse.BooleanOptionalAction, default=True,
-        help="Also generate prompts/cover.md (default: on; pass --no-include-cover to skip)",
-    )
-    p_firefly.add_argument("--dry-run", action="store_true", help="Build requests but don't send them")
+    _add_generation_options(p_firefly)
     p_firefly.set_defaults(func=cmd_firefly)
 
     p_clean = sub.add_parser("clean", help="Remove generated work/output/qa (never touches input/)")

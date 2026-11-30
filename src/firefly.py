@@ -7,7 +7,6 @@ Developer Console and are read from the environment (.env), never hardcoded.
 from __future__ import annotations
 
 import json
-import mimetypes
 import os
 import time
 import urllib.error
@@ -15,6 +14,7 @@ import urllib.parse
 import urllib.request
 from pathlib import Path
 
+from .download import download_image
 from .pagefiles import load_pages, select_pages
 
 IMS_TOKEN_URL = "https://ims-na1.adobelogin.com/ims/token/v3"
@@ -60,18 +60,6 @@ def _extract_image_url(response: dict) -> str:
     if not url:
         raise ValueError(f"No image URL in Firefly response: {response}")
     return url
-
-
-def _download(url: str, dest: Path) -> Path:
-    with urllib.request.urlopen(urllib.request.Request(url), timeout=120) as resp:
-        content_type = resp.headers.get("Content-Type", "image/png").split(";")[0].strip()
-        data = resp.read()
-    ext = mimetypes.guess_extension(content_type) or ".png"
-    if ext == ".jpe":
-        ext = ".jpg"
-    dest = dest.with_suffix(ext)
-    dest.write_bytes(data)
-    return dest
 
 
 def generate_book(
@@ -128,7 +116,7 @@ def generate_book(
                 break
             continue
 
-        dest = _download(_extract_image_url(response), input_dir / f"{name}.png")
+        dest = download_image(_extract_image_url(response), input_dir / f"{name}.png")
         print(f"{name}: saved -> {dest}")
         done += 1
 
