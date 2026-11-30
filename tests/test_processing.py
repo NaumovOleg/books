@@ -57,6 +57,51 @@ class TestProcessImage(unittest.TestCase):
         # background corners must be white padding, not stretched artwork
         self.assertEqual(result.image.getpixel((5, 5)), (255, 255, 255))
 
+    def test_line_art_enhance_snaps_grays_to_black_and_white(self):
+        config = make_config(
+            line_art={
+                "enhance": True,
+                "threshold": 170,
+                "unsharp_radius": 1.0,
+                "unsharp_percent": 150,
+                "unsharp_threshold": 3,
+                "upscale_filter": "lanczos",
+            }
+        )
+        # A small page of mid-gray becomes pure black with enhancement off
+        # (grayscale) but pure black or white with it on.
+        src = Image.new("RGB", (500, 500), (200, 200, 200))
+        plain = process_image(src, make_config()).image.getpixel((1200, 1600))
+        sharp = process_image(src, config).image.getpixel((1200, 1600))
+        self.assertEqual(plain, (200, 200, 200))
+        self.assertEqual(sharp, (255, 255, 255))
+        self.assertEqual(sharp[0], sharp[1])
+
+    def test_antialias_blur_softens_thresholded_stair_steps(self):
+        base = dict(
+            enhance=True,
+            threshold=170,
+            unsharp_radius=1.0,
+            unsharp_percent=0,
+            unsharp_threshold=3,
+            upscale_filter="nearest",
+        )
+        src = Image.new("RGB", (100, 100), (255, 255, 255))
+        for x in range(50):
+            for y in range(100):
+                src.putpixel((x, y), (0, 0, 0))
+
+        sharp = process_image(
+            src, make_config(width_in=1, height_in=1, line_art={**base, "antialias_blur": 0.0})
+        ).image.convert("L")
+        smooth = process_image(
+            src, make_config(width_in=1, height_in=1, line_art={**base, "antialias_blur": 2.0})
+        ).image.convert("L")
+        sharp_row = [sharp.getpixel((x, 150)) for x in range(140, 160)]
+        smooth_row = [smooth.getpixel((x, 150)) for x in range(140, 160)]
+        self.assertEqual(set(sharp_row), {0, 255})
+        self.assertGreater(len(set(smooth_row)), 2)
+
     def test_blank_page_detected(self):
         config = make_config()
         src = Image.new("RGB", (500, 500), (255, 255, 255))

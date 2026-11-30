@@ -111,6 +111,18 @@ class TestPrompts(unittest.TestCase):
                 (book_dir / "prompts" / "001.md").read_text(encoding="utf-8"), "stale"
             )
 
+    def test_force_removes_numbered_prompts_past_new_page_count(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp)
+            config = make_config(page_count_max=4)
+            generate_prompts(book_dir, config)
+            self.assertTrue((book_dir / "prompts" / "004.md").exists())
+
+            small = make_config(page_count_max=2)
+            generate_prompts(book_dir, small, force=True)
+            self.assertTrue((book_dir / "prompts" / "002.md").exists())
+            self.assertFalse((book_dir / "prompts" / "004.md").exists())
+
     def test_render_cover_prompt_uses_cover_style(self):
         text = render_cover_prompt("Cute Animals", "Baby animals", "Full color, no text.")
         self.assertIn("Baby animals", text)

@@ -34,6 +34,19 @@ page_count:
 background: white
 color_mode: grayscale
 image_fit: contain
+
+# Recraft's 896x1216 images are soft when printed at 8.5x11. Snap the
+# black-and-white line edges to pure black/white before scaling so they
+# print crisp instead of blurry (does not add real detail, removes blur).
+line_art:
+  enhance: true
+  threshold: 170
+  unsharp_radius: 0.6
+  unsharp_percent: 60
+  unsharp_threshold: 3
+  upscale_filter: lanczos
+  antialias_blur: 1.0   # убирает ступеньки после порога, линии остаются тёмными
+
 blank_page:
   action: warning
   min_nonwhite_fraction: 0.001
@@ -56,7 +69,7 @@ cover_text:
   enabled: true
   title: ""
   subtitle: ""
-  author: ""
+  author: false   # не показывать имя автора на обложке
   font: ""
   size: 170
   position: top

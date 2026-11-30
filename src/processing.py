@@ -4,9 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PIL import Image
+from PIL import Image, ImageFilter
 
 from .config import BookConfig
+
+_UPSCALE_FILTERS = {
+    "lanczos": Image.LANCZOS,
+    "bicubic": Image.BICUBIC,
+    "nearest": Image.NEAREST,
+}
 
 
 @dataclass
@@ -41,9 +47,18 @@ def process_image(img: Image.Image, config: BookConfig) -> ProcessedPage:
     warnings: list[str] = []
 
     flattened = _flatten_to_white(img)
+    line_art = getattr(config, "line_art", {}) or {}
+    enhance = bool(line_art.get("enhance"))
 
     if config.color_mode == "grayscale":
-        artwork = flattened.convert("L").convert("RGB")
+        artwork = flattened.convert("L")
+        # Line art has no gray tones to preserve: snapping the generator's
+        # soft edges to pure black/white removes the blur before scaling,
+        # so the printed lines look crisp instead of interpolated.
+        threshold = int(line_art.get("threshold", 170))
+        if enhance and 0 < threshold < 255:
+            artwork = artwork.point(lambda p: 0 if p < threshold else 255)
+        artwork = artwork.convert("RGB")
     else:
         artwork = flattened
 
@@ -63,8 +78,26 @@ def process_image(img: Image.Image, config: BookConfig) -> ProcessedPage:
             f"and was upscaled {scale:.2f}x; print quality may be reduced."
         )
 
-    resample = Image.LANCZOS if scale < 1.0 else Image.BICUBIC
+    if enhance:
+        resample = _UPSCALE_FILTERS[str(line_art.get("upscale_filter") or "lanczos")]
+    else:
+        resample = Image.LANCZOS if scale < 1.0 else Image.BICUBIC
     resized = artwork.resize((new_w, new_h), resample)
+
+    if enhance:
+        # Thresholding loses the source's anti-aliasing, so scaled-up edges
+        # show stair-steps. A sub-pixel blur restores smooth transitions, then
+        # a (gentler than before) UnsharpMask tightens them back up.
+        blur_radius = float(line_art.get("antialias_blur", 0.0))
+        if blur_radius > 0:
+            resized = resized.filter(ImageFilter.GaussianBlur(blur_radius))
+        resized = resized.filter(
+            ImageFilter.UnsharpMask(
+                radius=float(line_art.get("unsharp_radius", 1.0)),
+                percent=int(line_art.get("unsharp_percent", 150)),
+                threshold=int(line_art.get("unsharp_threshold", 3)),
+            )
+        )
 
     page = Image.new("RGB", (canvas_w, canvas_h), (255, 255, 255))
     offset = ((canvas_w - new_w) // 2, (canvas_h - new_h) // 2)

@@ -47,6 +47,26 @@ class TestGenerateConfig(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_config(book_dir)
 
+    def test_line_art_defaults_to_disabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = load_config(write_config(tmp))
+            self.assertFalse(config.line_art["enhance"])
+            self.assertEqual(config.line_art["upscale_filter"], "lanczos")
+
+    def test_antialias_blur_defaults_to_zero_and_rejects_negative(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = load_config(write_config(tmp))
+            self.assertEqual(config.line_art["antialias_blur"], 0.0)
+            book_dir = write_config(tmp, "\nline_art:\n  antialias_blur: -1\n")
+            with self.assertRaises(ValueError):
+                load_config(book_dir)
+
+    def test_invalid_upscale_filter_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = write_config(tmp, "\nline_art:\n  upscale_filter: magic\n")
+            with self.assertRaises(ValueError):
+                load_config(book_dir)
+
     def test_cover_text_defaults(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = load_config(write_config(tmp))

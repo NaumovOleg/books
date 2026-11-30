@@ -9,9 +9,12 @@ no headers, no comments, nothing but the prompt text itself.
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 
 from .config import BookConfig
+
+_NUMBERED_PROMPT = re.compile(r"^(\d+)\.md$")
 
 
 def _resolved_consistency(config: BookConfig) -> dict:
@@ -119,6 +122,16 @@ def generate_prompts(book_dir: Path, config: BookConfig, force: bool = False) ->
     consistency = _resolved_consistency(config)
     total = config.page_count_max
     digits = max(3, len(str(total)))
+
+    # If the page count shrank, --force must also drop numbered prompt files
+    # beyond the new total — otherwise they linger and generate/build flag a
+    # prompt-count mismatch. Non-numbered files (notes, cover.md) are kept.
+    if force:
+        for path in prompts_dir.glob("*.md"):
+            match = _NUMBERED_PROMPT.match(path.name)
+            if match and int(match.group(1)) > total:
+                path.unlink()
+
     created = skipped = 0
 
     for i in range(1, total + 1):

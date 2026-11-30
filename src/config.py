@@ -30,6 +30,18 @@ DEFAULTS = {
     "background": "white",
     "color_mode": "grayscale",
     "image_fit": "contain",
+    # Optional crisp-line enhancement for black-and-white line art. Off by
+    # default: it changes the pixels, so existing books stay byte-identical
+    # unless a book explicitly opts in.
+    "line_art": {
+        "enhance": False,
+        "threshold": 170,
+        "unsharp_radius": 1.0,
+        "unsharp_percent": 150,
+        "unsharp_threshold": 3,
+        "upscale_filter": "lanczos",
+        "antialias_blur": 0.0,
+    },
     "blank_page": {"action": "warning", "min_nonwhite_fraction": 0.001},
     "output": {"pdf": True, "zip": True},
     "cover": "",
@@ -147,6 +159,25 @@ color_mode: grayscale
 # aspect ratio, padding any leftover space with white. Never crops, never
 # stretches/distorts the artwork. This is currently the only supported mode.
 image_fit: contain
+
+# Optional: crisp up black-and-white line art before scaling it to the print
+# canvas. Useful when the source is low-res and its anti-aliased edges look
+# soft in print: threshold removes the blur, LANCZOS scales cleanly, and a
+# light UnsharpMask tightens the final edges. Off by default.
+#   enhance: false leaves all pixels untouched.
+#   threshold: 1..254 (grays below become pure black, above pure white); 0
+#     disables thresholding.
+#   upscale_filter: lanczos | bicubic | nearest
+#   antialias_blur: radius in final-page pixels applied after scaling to
+#     smooth the stair-steps left by thresholding; 0 disables it.
+line_art:
+  enhance: false
+  threshold: 170
+  unsharp_radius: 1.0
+  unsharp_percent: 150
+  unsharp_threshold: 3
+  upscale_filter: lanczos
+  antialias_blur: 0.0
 
 # What to do with a page that is (almost) entirely blank/white.
 # action: "warning" reports it in qa/report.json but still builds the PDF.
@@ -315,6 +346,7 @@ SUPPORTED_COLOR_MODES = {"grayscale", "rgb"}
 SUPPORTED_IMAGE_FIT = {"contain"}
 SUPPORTED_PROVIDERS = {"recraft", "firefly"}
 SUPPORTED_COVER_TEXT_POSITIONS = {"top", "bottom"}
+SUPPORTED_UPSCALE_FILTERS = {"lanczos", "bicubic", "nearest"}
 
 
 def _merge(defaults: dict, override: dict) -> dict:
@@ -342,6 +374,7 @@ class BookConfig:
     blank_page_min_nonwhite_fraction: float
     output_pdf: bool
     output_zip: bool
+    line_art: dict = field(default_factory=dict)
     cover_filename: str | None = None
     description: str = ""
     style: str = DEFAULT_PROMPT_STYLE
@@ -414,6 +447,22 @@ def load_config(book_dir: Path) -> BookConfig:
         )
     cfg["cover_text"]["position"] = position
 
+    upscale_filter = str(cfg["line_art"].get("upscale_filter") or "lanczos").strip().lower()
+    if upscale_filter not in SUPPORTED_UPSCALE_FILTERS:
+        raise ValueError(
+            f"Unsupported line_art.upscale_filter '{cfg['line_art'].get('upscale_filter')}'. "
+            f"Supported: {sorted(SUPPORTED_UPSCALE_FILTERS)}"
+        )
+    cfg["line_art"]["upscale_filter"] = upscale_filter
+
+    try:
+        antialias_blur = float(cfg["line_art"].get("antialias_blur") or 0.0)
+    except (TypeError, ValueError):
+        raise ValueError("line_art.antialias_blur must be a number >= 0")
+    if antialias_blur < 0:
+        raise ValueError("line_art.antialias_blur must be a number >= 0")
+    cfg["line_art"]["antialias_blur"] = antialias_blur
+
     return BookConfig(
         title=cfg["title"],
         description=cfg.get("description") or "",
@@ -427,6 +476,7 @@ def load_config(book_dir: Path) -> BookConfig:
         page_count_max=int(cfg["page_count"]["max"]),
         color_mode=cfg["color_mode"],
         image_fit=cfg["image_fit"],
+        line_art=cfg["line_art"],
         background=cfg["background"],
         blank_page_action=cfg["blank_page"]["action"],
         blank_page_min_nonwhite_fraction=float(

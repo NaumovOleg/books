@@ -15,59 +15,156 @@ books/my-book/output/interior.pdf   ← upload this to KDP
 books/my-book/qa/report.html        ← human-readable QA report
 ```
 
-## Recommended order of operations
+## Step-by-step flow (run each script manually, in this order)
 
-Metadata should describe the *final* book, not a placeholder — do these in
-order:
+This is the complete path from an empty book folder to a PDF you can upload.
+Every step below is one command (or one edit). `books/my-book` is the example —
+substitute your own folder.
 
-1. Set `title`, `description`, `style`, and pin `page_count.min == max` to
-   the exact number of pages this book will have.
-2. `python kdp.py prompts books/my-book` — scaffold page prompts (and a
-   cover prompt, if `cover` is set).
-3. Set `generate.provider` in `book.yaml`, then generate images from those
-   prompts with `python kdp.py generate books/my-book` — or generate them in
-   any other tool and drop the results into `input/` (one real image per
-   prompt file). If a page comes out wrong, redo just that page with
-   `python kdp.py regenerate books/my-book 025` instead of rerunning the
-   whole batch.
-4. `python kdp.py build books/my-book` — check `qa/report.html`, fix
-   anything flagged, rebuild until status is `PASS`. The cover title is
-   drawn onto `output/cover.png` here, from `book.yaml`.
-5. `python kdp.py metadata books/my-book` — only now write the KDP listing
-   copy, once the interior is final.
-
-`kdp.py status` will call out when this order was skipped — e.g. when
-`metadata.md` exists but the last build wasn't clean, or when the number of
-prompt files doesn't match the number of interior images.
-
-## Install
+### Step 0 — Install (once per machine)
 
 ```
 python -m venv .venv
-```
-
-macOS / Linux:
-```
-source .venv/bin/activate
-```
-
-Windows:
-```
-.venv\Scripts\activate
-```
-
-```
+source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
+cp .env.example .env               # only needed for generate / regenerate
 ```
 
-Only needed if you'll use `kdp.py generate` (or the legacy `kdp.py
-firefly`) — see [Generating images
-automatically](#generating-images-automatically):
+Fill in `.env` with the credentials of the provider you picked in Step 3.
+
+### Step 1 — Create the book and edit `book.yaml`
 
 ```
-cp .env.example .env
+mkdir -p books/my-book
+python kdp.py prompts books/my-book
 ```
-then fill in the credentials it asks for.
+
+That first `prompts` run auto-creates `book.yaml`, the `input/`, `work/`,
+`output/`, `qa/` folders and placeholder prompt files. Now edit
+`books/my-book/book.yaml`:
+
+- `title`, `description`, `style` — the book's content and art direction
+- `page_count.min` and `page_count.max` — set **both** to the exact number of
+  interior pages, e.g. `40`
+- `cover: "cover.png"` — if you want a separate full-color cover
+- `cover_text:` — the title drawn onto the cover (see [Cover text](#cover-text))
+
+Because the page count changed, regenerate the prompt files with the final
+count:
+
+```
+python kdp.py prompts books/my-book --force
+```
+
+> `--force` overwrites prompts. Use it only here, before you write any
+> page-specific subjects; later reruns without `--force` keep your edits.
+
+### Step 2 — Fill in the prompts
+
+Edit `books/my-book/prompts/001.md ... NNN.md` (and `cover.md`) — replace each
+`[SUBJECT]` placeholder with a specific scene idea. A human can do it by hand;
+an AI coding agent can follow `skills/generate-page-prompts.md`.
+
+Check that nothing was missed:
+
+```
+grep -R '\[SUBJECT' books/my-book/prompts/     # no output = all filled in
+```
+
+Skip Steps 2–4 if you already have your own finished images — just put them in
+`books/my-book/input/` and go to Step 6.
+
+### Step 3 — Choose the generator in `book.yaml`
+
+```
+generate:
+  provider: recraft   # or firefly — this is the only place to switch
+  model: recraftv4_1
+  size: "3:4"
+  style_id: ""
+```
+
+No CLI flag selects the provider. Recraft needs `RECRAFT_API_TOKEN` in `.env`;
+Firefly needs `FIREFLY_CLIENT_ID` / `FIREFLY_CLIENT_SECRET`.
+
+### Step 4 — Generate the images
+
+```
+python kdp.py generate books/my-book --dry-run --limit 3   # sanity check first
+python kdp.py generate books/my-book                       # full batch
+```
+
+If a run is interrupted, resume from the last unfinished page:
+
+```
+python kdp.py generate books/my-book --start 25
+```
+
+### Step 5 — Fix a bad page (repeat as needed)
+
+If a page or the cover came out wrong, redo **only** that prompt — no need to
+rerun the whole batch (same provider and settings, overwrites `input/`):
+
+```
+python kdp.py regenerate books/my-book 25       # matches prompts/025.md
+python kdp.py regenerate books/my-book cover
+python kdp.py regenerate books/my-book 025 031 --dry-run
+```
+
+### Step 6 — Build the PDF
+
+```
+python kdp.py build books/my-book
+```
+
+Reads `input/`, writes `work/`, `output/` and `qa/` from scratch, and produces
+`output/interior.pdf`, `output/interior.zip`, `output/manifest.json` and the
+cover with its title. **Exit code 0** = PDF produced (PASS or WARNING);
+**1** = FAILED, no usable result.
+
+### Step 7 — Check the result
+
+```
+python kdp.py status books/my-book              # config + last QA status
+python kdp.py validate books/my-book            # read-only re-check of input + PDF
+open books/my-book/qa/report.html               # thumbnails of every page
+```
+
+If QA says WARNING/FAILED, go back to Step 5 (fix the flagged page) or Step 1
+(fix `page_count`), then rebuild. Repeat until status is **PASS**.
+
+### Step 8 — Write the KDP listing (only after a clean build)
+
+```
+python kdp.py metadata books/my-book
+```
+
+Writes `books/my-book/metadata.md`, a copy-paste crib sheet for Amazon's
+Paperback Details form. `kdp.py status` warns if you wrote it before a clean
+build. To have an agent write the actual description/keywords, use
+`skills/generate-kdp-metadata.md`.
+
+### Step 9 — Upload
+
+Upload `books/my-book/output/interior.pdf` as the manuscript and
+`books/my-book/output/cover.png` as the cover on kdp.amazon.com.
+
+### Cleanup and full rebuild
+
+```
+python kdp.py clean books/my-book      # wipe work/, output/, qa/ — input/ untouched
+python kdp.py build books/my-book      # rebuild from the same input/
+```
+
+Metadata should always describe the final book. If you want to regenerate it
+after changing `book.yaml`, use `python kdp.py metadata books/my-book --force`.
+
+## Install
+
+See Step 0 above. In short: create and activate a virtual environment, then
+`pip install -r requirements.txt`. The `.env` file is only needed for
+`generate` / `regenerate` — see [Generating images
+automatically](#generating-images-automatically).
 
 ## Build a book
 
@@ -98,7 +195,7 @@ count, physical page size). Results land in:
 
 ```
 books/my-book/
-├── input/            (yours — never modified)
+├── input/            (source images — build never modifies them)
 ├── work/pages/       (intermediate per-page PNGs)
 ├── output/
 │   ├── interior.pdf  ← upload this to KDP
@@ -110,28 +207,30 @@ books/my-book/
 └── book.yaml
 ```
 
-## All commands
+## All scripts / commands (complete reference)
 
-`kdp.py` is the single entry point — every command below is a subcommand of
-it (`python kdp.py --help`, or `python kdp.py <command> --help` for a
-command's own flags). There's no separate scripts/task file: this table
-*is* the script list.
+`kdp.py` is the single entry point — there are no other scripts. Every command
+below is a subcommand: `python kdp.py --help` lists them all, and
+`python kdp.py <command> --help` shows that command's flags.
 
-| Command | What it does |
-|---|---|
-| `python kdp.py prompts books/my-book` | Scaffold per-page image-gen prompts from `book.yaml` |
-| `python kdp.py generate books/my-book` | Send prompts to the provider from `book.yaml`, download into `input/` |
-| `python kdp.py regenerate books/my-book 025 cover` | Re-do specific images from their prompts, overwriting `input/` |
-| `python kdp.py firefly books/my-book` | Legacy alias; prefer `generate.provider: firefly` in `book.yaml` |
-| `python kdp.py build books/my-book` | Build `output/interior.pdf` + QA report from `input/` |
-| `python kdp.py validate books/my-book` | Check inputs + existing output, no rebuild |
-| `python kdp.py status books/my-book` | Config summary + last QA status |
-| `python kdp.py metadata books/my-book` | Generate `metadata.md`, the KDP listing crib sheet |
-| `python kdp.py clean books/my-book` | Wipe `work/`, `output/`, `qa/` (`input/` untouched) |
+| # | Command | What it does | Notes |
+|---|---|---|---|
+| 1 | `python kdp.py prompts <book> [--force]` | Scaffold `prompts/001.md ... NNN.md` and `cover.md` from `book.yaml` | Without `--force`, existing prompts are never overwritten; `--force` also drops numbered files above the new `page_count`. Creates `book.yaml` + folders if missing. |
+| 2 | `python kdp.py generate <book> [--dry-run] [--limit N] [--start N] [--delay S] [--include-cover \| --no-include-cover]` | Send prompts to the provider from `book.yaml`, download into `input/` | Provider/model/style come from `book.yaml`, not flags. `--start` resumes an interrupted run. |
+| 3 | `python kdp.py regenerate <book> <page...> [--dry-run]` | Re-generate specific images from their prompts, overwriting `input/` | `25` matches `025.md`; `cover` matches `cover.md`. Same settings as `generate`. |
+| 4 | `python kdp.py build <book>` | Full pipeline → `output/interior.pdf`, `interior.zip`, `manifest.json`, `output/cover.png`, `qa/` | Wipes `work/`, `output/`, `qa/` first; never touches `input/`. Exit 0 = PASS/WARNING, 1 = FAILED. |
+| 5 | `python kdp.py validate <book>` | Check source images + existing PDF, no rebuild | Read-only; needs an existing `book.yaml`. |
+| 6 | `python kdp.py status <book>` | Show config, page counts and last QA status | Read-only; useful before/after every step. |
+| 7 | `python kdp.py metadata <book> [--force]` | Generate `books/<name>/metadata.md` for the KDP listing | Without `--force`, an existing file is kept. Run after a clean build. |
+| 8 | `python kdp.py clean <book>` | Remove `work/`, `output/`, `qa/` | Never touches `input/`, prompts or config. |
+| 9 | `python kdp.py firefly <book> [...]` | Deprecated alias for `generate` | Provider still comes from `book.yaml`; prefer `generate`. |
+| — | `python -m unittest discover tests` | Run the test suite | No API calls; ~1 second. |
 
-See [Generating page prompts](#generating-page-prompts) and [Generating
-images automatically](#generating-images-automatically) for the `prompts`
-→ `generate` → `build` pipeline in detail.
+Detailed explanations: [Generating page prompts](#generating-page-prompts),
+[Generating images automatically](#generating-images-automatically),
+[Generating KDP listing metadata](#generating-kdp-listing-metadata),
+[Configuration](#configuration-bookyaml).
+
 
 ## Generating page prompts
 
@@ -149,6 +248,7 @@ Line style: <consistency.line_style>.
 Complexity: <consistency.complexity>.
 Target audience: <consistency.target_age>.
 Aspect ratio: <consistency.aspect_ratio>.
+Layout: keep the top area clear for the title (cover prompt only).
 Style: <style>.
 ```
 
@@ -308,6 +408,21 @@ page_count:
 background: white
 color_mode: grayscale   # grayscale | rgb
 image_fit: contain      # preserves aspect ratio, pads with white, never crops/stretches
+
+# Optional: crisp up low-res black-and-white line art before scaling it to
+# the print canvas. Off by default. threshold=170 + LANCZOS + light UnsharpMask
+# removes generator blur without adding detail (good for "bold & easy" pages).
+# antialias_blur smooths the stair-steps left by thresholding — keep it above
+# 0 if the printed lines look pixelated; raise it (e.g. 0.8) for softer edges.
+line_art:
+  enhance: false
+  threshold: 170          # grays below -> black, above -> white; 0 disables
+  unsharp_radius: 0.8
+  unsharp_percent: 80
+  unsharp_threshold: 3
+  upscale_filter: lanczos # lanczos | bicubic | nearest
+  antialias_blur: 0.8     # 0 = no anti-alias blur
+
 blank_page:
   action: warning        # warning | fail
   min_nonwhite_fraction: 0.001
@@ -339,8 +454,9 @@ from this file.
 
 - **PASS** — no issues, ready to upload.
 - **WARNING** — build succeeded but something needs a human look (duplicate
-  pages, a near-blank page, an upscaled low-res source). Output is still
-  produced; check `qa/report.html` before uploading.
+  pages or a near-blank page). Output is still produced; check
+  `qa/report.html` before uploading. Low-res source upscaling is recorded
+  per page in `output/manifest.json` rather than changing this status.
 - **FAILED** — a source image was corrupt/unreadable, page count is outside
   the configured bounds, or the generated PDF itself failed validation. The
   terminal prints `BUILD FAILED` with the exact file and reason; fix the
@@ -351,8 +467,8 @@ skipped.
 
 ## Supported input formats
 
-PNG, JPG/JPEG, WEBP, TIFF. Originals in `input/` are opened read-only and
-never modified.
+PNG, JPG/JPEG, WEBP, TIFF. `build` and `validate` open files in `input/`
+read-only and never modify them — only `generate` / `regenerate` write there.
 
 ## Determinism
 
