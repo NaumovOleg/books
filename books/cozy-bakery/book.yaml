@@ -43,6 +43,27 @@ output:
   zip: true # output/interior.zip — same PDF, zipped, for easy transfer
 cover: "cover.png"
 
+# Image generation: provider is chosen here, not via a CLI flag.
+generate:
+  provider: recraft
+  model: recraftv4_1
+  size: "3:4"
+  style_id: ""
+
+# The cover artwork is generated without words; the title is drawn on top
+# deterministically at build time so the spelling is always correct.
+cover_text:
+  enabled: true
+  title: ""
+  subtitle: ""
+  author: ""
+  font: ""
+  size: 170
+  position: top
+  text_color: white
+  panel_color: "#3b2415"
+  panel_opacity: 0.72
+
 kdp:
   language: english
 

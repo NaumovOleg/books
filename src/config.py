@@ -33,6 +33,28 @@ DEFAULTS = {
     "blank_page": {"action": "warning", "min_nonwhite_fraction": 0.001},
     "output": {"pdf": True, "zip": True},
     "cover": "",
+    # Which optional image generator `kdp.py generate` / `kdp.py regenerate`
+    # uses. This is the single source of truth — no --recraft/--firefly flag.
+    "generate": {
+        "provider": "recraft",  # recraft | firefly
+        "model": "",            # Recraft model override, "" = library default
+        "size": "",             # Recraft aspect ratio override, "" = derive from trim_size
+        "style_id": "",         # Recraft custom style id, "" = none
+    },
+    # Text drawn onto output/cover.png at build time. Image generators are
+    # unreliable at spelling, so the title is added programmatically instead.
+    "cover_text": {
+        "enabled": True,
+        "title": "",      # "" = fall back to the book's `title`
+        "subtitle": "",   # "" = fall back to `kdp.subtitle`
+        "author": "",     # "" = fall back to `kdp.author`
+        "font": "",       # "" = auto-detect a bold system font
+        "size": 0,        # pixels; 0 = auto-scale to the cover width
+        "position": "top",  # top | bottom
+        "text_color": "white",
+        "panel_color": "black",
+        "panel_opacity": 0.55,
+    },
     "consistency": {
         "character_style": "",
         "line_style": "",
@@ -157,6 +179,38 @@ cover: ""
 # covers are typically full color even for a black-and-white interior.
 cover_style: "{cover_style}"
 
+# Image generator used by `python kdp.py generate` and `python kdp.py
+# regenerate`. Set it here — there is no --recraft/--firefly flag.
+#   recraft — needs RECRAFT_API_TOKEN in .env
+#   firefly — needs FIREFLY_CLIENT_ID / FIREFLY_CLIENT_SECRET in .env
+# The three optional fields below are Recraft-only; leave them blank to use
+# the defaults (recraftv4_1, an aspect ratio derived from trim_size, no
+# custom style). They are also used by `regenerate` so a fixed page looks
+# like the rest of the book.
+generate:
+  provider: recraft
+  model: ""
+  size: ""
+  style_id: ""
+
+# Text drawn onto output/cover.png at build time. Image models can't be
+# trusted to spell the title correctly, so the cover image is generated
+# without words and the title is added here, deterministically, in full
+# color. Set enabled: false to keep the artwork untouched.
+# Blank title/subtitle/author fall back to `title`, `kdp.subtitle` and
+# `kdp.author` respectively. font: "" picks a bold system font automatically.
+cover_text:
+  enabled: true
+  title: ""
+  subtitle: ""
+  author: ""
+  font: ""
+  size: 0              # 0 = auto-scale to cover width
+  position: top        # top | bottom
+  text_color: white
+  panel_color: black
+  panel_opacity: 0.55  # 0 = invisible panel, 1 = solid
+
 # Extra consistency hints that `python kdp.py prompts` labels and appends
 # to every generated prompt (interior pages AND the cover), on top of
 # `description`/`style` above. All optional — a blank field is simply left
@@ -259,6 +313,8 @@ kdp:
 
 SUPPORTED_COLOR_MODES = {"grayscale", "rgb"}
 SUPPORTED_IMAGE_FIT = {"contain"}
+SUPPORTED_PROVIDERS = {"recraft", "firefly"}
+SUPPORTED_COVER_TEXT_POSITIONS = {"top", "bottom"}
 
 
 def _merge(defaults: dict, override: dict) -> dict:
@@ -293,6 +349,8 @@ class BookConfig:
     prompt_max_chars: int = 1000
     consistency: dict = field(default_factory=dict)
     kdp: dict = field(default_factory=dict)
+    generate: dict = field(default_factory=dict)
+    cover_text: dict = field(default_factory=dict)
     raw: dict = field(default_factory=dict)
 
     @property
@@ -312,6 +370,11 @@ class BookConfig:
         def fmt(n: float) -> str:
             return f"{n:g}"
         return f"{fmt(self.width_in)}x{fmt(self.height_in)}"
+
+    @property
+    def generator_provider(self) -> str:
+        """Provider selected in book.yaml (never a CLI flag)."""
+        return (self.generate.get("provider") or "recraft").strip().lower()
 
 
 def load_config(book_dir: Path) -> BookConfig:
@@ -334,6 +397,22 @@ def load_config(book_dir: Path) -> BookConfig:
             f"Unsupported image_fit '{cfg['image_fit']}'. "
             f"Supported: {sorted(SUPPORTED_IMAGE_FIT)}"
         )
+
+    provider = str(cfg["generate"].get("provider") or "recraft").strip().lower()
+    if provider not in SUPPORTED_PROVIDERS:
+        raise ValueError(
+            f"Unsupported generate.provider '{cfg['generate'].get('provider')}'. "
+            f"Supported: {sorted(SUPPORTED_PROVIDERS)}"
+        )
+    cfg["generate"]["provider"] = provider
+
+    position = str(cfg["cover_text"].get("position") or "top").strip().lower()
+    if position not in SUPPORTED_COVER_TEXT_POSITIONS:
+        raise ValueError(
+            f"Unsupported cover_text.position '{cfg['cover_text'].get('position')}'. "
+            f"Supported: {sorted(SUPPORTED_COVER_TEXT_POSITIONS)}"
+        )
+    cfg["cover_text"]["position"] = position
 
     return BookConfig(
         title=cfg["title"],
@@ -358,6 +437,8 @@ def load_config(book_dir: Path) -> BookConfig:
         cover_filename=(cfg.get("cover") or "").strip() or None,
         consistency=cfg.get("consistency") or {},
         kdp=cfg.get("kdp") or {},
+        generate=cfg["generate"],
+        cover_text=cfg["cover_text"],
         raw=cfg,
     )
 

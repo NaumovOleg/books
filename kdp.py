@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """KDP coloring book pipeline. One command builds a print-ready interior PDF
 from a folder of finished page images. The build path makes no AI calls; the
-optional `generate` command can create those images with Recraft (default) or
-Adobe Firefly.
+optional `generate` / `regenerate` commands create images with the provider
+selected in book.yaml (Recraft or Adobe Firefly).
 
     python kdp.py build books/my-book
 """
@@ -16,7 +16,10 @@ import zipfile
 from dataclasses import replace
 from pathlib import Path
 
+from PIL import Image
+
 from src import config as cfgmod
+from src import cover as covermod
 from src import envfile as envfilemod
 from src import firefly as fireflymod
 from src import images as imgmod
@@ -105,8 +108,9 @@ def cmd_build(args: argparse.Namespace) -> int:
             return 1
         cover_processed = procmod.process_image(loaded_cover.image, replace(config, color_mode="rgb"))
         loaded_cover.image.close()
+        cover_image = covermod.add_cover_text(cover_processed.image, config)
         cover_out_path = output_dir / "cover.png"
-        cover_processed.image.save(cover_out_path, format="PNG", dpi=(config.dpi, config.dpi))
+        cover_image.save(cover_out_path, format="PNG", dpi=(config.dpi, config.dpi))
         cover_info = {
             "source": cover_path.name,
             "source_dimensions": [loaded_cover.width, loaded_cover.height],
@@ -298,6 +302,7 @@ def cmd_status(args: argparse.Namespace) -> int:
     print(f"Color mode: {config.color_mode}")
     print(f"Interior images: {n_interior}")
     print(f"Cover: {config.cover_filename or 'not set'}")
+    print(f"Image provider: {config.generator_provider} (from book.yaml)")
 
     pdf_path = output_dir / "interior.pdf"
     print(f"Output PDF: {'present' if pdf_path.exists() else 'not built'}")
@@ -370,6 +375,49 @@ def cmd_metadata(args: argparse.Namespace) -> int:
     return 0
 
 
+def _resolve_prompt_names(prompts_dir: Path, requested: list[str]) -> list[str] | None:
+    """Turn user-typed page names into actual prompt stems.
+
+    ``25`` matches ``025.md``; ``cover`` matches ``cover.md``. Returns None
+    (after printing an error) if any name is missing.
+    """
+    available = {p.stem: p for p in prompts_dir.glob("*.md")}
+    resolved: list[str] = []
+    for raw in requested:
+        name = raw.strip().lower()
+        if name.isdigit():
+            matches = sorted(
+                stem for stem in available if stem.isdigit() and int(stem) == int(name)
+            )
+            if not matches:
+                print(f"No prompt found for page {raw} in {prompts_dir}")
+                return None
+            name = matches[0]
+        if name not in available:
+            print(f"No prompt file '{name}.md' in {prompts_dir}")
+            return None
+        resolved.append(name)
+    return resolved
+
+
+def _normalize_generated_png(path: Path, input_dir: Path, name: str) -> Path:
+    """Ensure a regenerated image is exactly ``input/<name>.png``.
+
+    Providers may return JPEG data despite our PNG request; convert it and
+    remove any other same-stem file so build never sees two versions of a
+    page.
+    """
+    target = input_dir / f"{name}.png"
+    if path == target:
+        return target
+    with Image.open(path) as im:
+        im.save(target, format="PNG")
+    for stale in input_dir.glob(f"{name}.*"):
+        if stale != target:
+            stale.unlink()
+    return target
+
+
 def cmd_generate(args: argparse.Namespace) -> int:
     book_dir = Path(args.book_dir)
     _ensure_book_dirs(book_dir)
@@ -382,7 +430,10 @@ def cmd_generate(args: argparse.Namespace) -> int:
         )
         return 1
 
-    if args.provider == "recraft":
+    provider = config.generator_provider
+    print(f"Provider: {provider} (from book.yaml: generate.provider)")
+    if provider == "recraft":
+        settings = recraftmod.settings_from_config(config)
         done = recraftmod.generate_book(
             book_dir,
             delay=args.delay,
@@ -390,19 +441,12 @@ def cmd_generate(args: argparse.Namespace) -> int:
             limit=args.limit,
             include_cover=args.include_cover,
             dry_run=args.dry_run,
-            model=args.model,
-            size=args.size,
-            style_id=args.style_id,
             width_in=config.width_in,
             height_in=config.height_in,
             aspect_ratio_hint=config.consistency.get("aspect_ratio", ""),
+            **settings,
         )
     else:
-        if args.model or args.size or args.style_id:
-            print(
-                "Note: --model/--size/--style-id are Recraft-only and were "
-                "ignored for Firefly."
-            )
         done = fireflymod.generate_book(
             book_dir,
             delay=args.delay,
@@ -413,27 +457,68 @@ def cmd_generate(args: argparse.Namespace) -> int:
         )
 
     if args.dry_run:
-        print(f"\nDry run complete — no requests sent ({args.provider}).")
+        print(f"\nDry run complete — no requests sent ({provider}).")
     else:
-        print(f"\nGenerated {done} image(s) with {args.provider}.")
+        print(f"\nGenerated {done} image(s) with {provider}.")
         print(f"Saved to: {book_dir / 'input'}")
+    return 0
+
+
+def cmd_regenerate(args: argparse.Namespace) -> int:
+    """Re-generate specific page images (e.g. one drawn incorrectly)."""
+    book_dir = Path(args.book_dir)
+    _ensure_book_dirs(book_dir)
+    config = cfgmod.load_config(book_dir)
+
+    prompts_dir = book_dir / "prompts"
+    names = _resolve_prompt_names(prompts_dir, args.pages)
+    if names is None:
+        return 1
+
+    provider = config.generator_provider
+    dry_run = args.dry_run
+    input_dir = book_dir / "input"
+    print(f"Provider: {provider} (from book.yaml: generate.provider)")
+
+    if provider == "recraft":
+        settings = recraftmod.settings_from_config(config)
+        headers = None if dry_run else recraftmod.auth_headers()
+
+        def generate_one(name: str, prompt: str) -> Path | None:
+            return recraftmod.generate_one(
+                name, prompt, input_dir, headers=headers, dry_run=dry_run, **settings
+            )
+    else:
+        headers = None if dry_run else fireflymod.auth_headers()
+
+        def generate_one(name: str, prompt: str) -> Path | None:
+            return fireflymod.generate_one(
+                name, prompt, input_dir, headers=headers, dry_run=dry_run
+            )
+
+    done = 0
+    for name in names:
+        prompt = (prompts_dir / f"{name}.md").read_text(encoding="utf-8").strip()
+        dest = generate_one(name, prompt)
+        if dest is None:
+            continue
+        _normalize_generated_png(dest, input_dir, name)
+        done += 1
+
+    if dry_run:
+        print(f"\nDry run complete — no requests sent ({len(names)} prompt(s) checked).")
+    else:
+        print(f"\nRegenerated {done}/{len(names)} image(s) in {input_dir}")
     return 0
 
 
 def cmd_firefly(args: argparse.Namespace) -> int:
-    book_dir = Path(args.book_dir)
-    done = fireflymod.generate_book(
-        book_dir,
-        delay=args.delay,
-        start=args.start,
-        limit=args.limit,
-        include_cover=args.include_cover,
-        dry_run=args.dry_run,
+    """Deprecated alias. The provider still comes from book.yaml."""
+    print(
+        "Note: `firefly` is a legacy command — the provider is read from "
+        "book.yaml's generate.provider. Use `python kdp.py generate` instead."
     )
-    print(f"\nGenerated {done} image(s).")
-    if not args.dry_run:
-        print(f"Saved to: {book_dir / 'input'}")
-    return 0
+    return cmd_generate(args)
 
 
 def cmd_clean(args: argparse.Namespace) -> int:
@@ -497,48 +582,34 @@ def main() -> int:
         "generate",
         help=(
             "Generate page images from prompts/ and download them into input/. "
-            "Recraft is the default provider; pass --firefly for Adobe Firefly."
+            "The provider (recraft or firefly) comes from book.yaml."
         ),
     )
     p_generate.add_argument("book_dir")
-    provider = p_generate.add_mutually_exclusive_group()
-    provider.add_argument(
-        "--recraft", dest="provider", action="store_const", const="recraft",
-        help="Use Recraft (default; needs RECRAFT_API_TOKEN in .env)",
-    )
-    provider.add_argument(
-        "--firefly", dest="provider", action="store_const", const="firefly",
-        help="Use Adobe Firefly (needs FIREFLY_CLIENT_ID/FIREFLY_CLIENT_SECRET)",
-    )
-    p_generate.set_defaults(provider="recraft")
     _add_generation_options(p_generate)
-    p_generate.add_argument(
-        "--model", default=None,
-        help=(
-            "Recraft model (default: RECRAFT_MODEL or recraftv4_1; use "
-            "recraftv4_1_pro for 2K print output)"
-        ),
-    )
-    p_generate.add_argument(
-        "--size", default=None,
-        help=(
-            "Recraft aspect ratio, e.g. 3:4 (default: RECRAFT_IMAGE_SIZE or "
-            "derived from book.yaml trim_size)"
-        ),
-    )
-    p_generate.add_argument(
-        "--style-id", default=None,
-        help="Recraft custom style ID (default: RECRAFT_STYLE_ID)",
-    )
     p_generate.set_defaults(func=cmd_generate)
+
+    p_regenerate = sub.add_parser(
+        "regenerate",
+        help=(
+            "Re-generate one or more images from their prompt files, "
+            "overwriting the corresponding files in input/ (e.g. a page "
+            "that was drawn incorrectly)."
+        ),
+    )
+    p_regenerate.add_argument("book_dir")
+    p_regenerate.add_argument(
+        "pages", nargs="+",
+        help="Prompt names to redo, e.g. 025 cover (numbers may omit leading zeros)",
+    )
+    p_regenerate.add_argument(
+        "--dry-run", action="store_true", help="Check prompt names without sending requests"
+    )
+    p_regenerate.set_defaults(func=cmd_regenerate)
 
     p_firefly = sub.add_parser(
         "firefly",
-        help=(
-            "Legacy alias for `generate --firefly`: send each page prompt to "
-            "Adobe Firefly's official text-to-image API and download the "
-            "results into input/."
-        ),
+        help="Deprecated alias for `generate` — provider still comes from book.yaml.",
     )
     p_firefly.add_argument("book_dir")
     _add_generation_options(p_firefly)

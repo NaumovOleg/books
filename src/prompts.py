@@ -97,6 +97,9 @@ def render_cover_prompt(
         ("Complexity", consistency.get("complexity", "")),
         ("Target audience", consistency.get("target_age", "")),
         ("Aspect ratio", consistency.get("aspect_ratio", "")),
+        # The title is drawn on by kdp.py build (see src/cover.py), so the
+        # artwork must leave room for it and must never try to spell words.
+        ("Layout", "keep the top area clear and uncluttered for the book title to be added later; no words, letters or numbers anywhere in the artwork"),
         ("Style", cover_style),
     ])
     prefix = (

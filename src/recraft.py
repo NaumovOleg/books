@@ -135,6 +135,90 @@ def extract_image_url(response: dict) -> str:
         raise ValueError(f"No image URL in Recraft response: {response}") from None
 
 
+def settings_from_config(config) -> dict:
+    """Resolve Recraft settings from book.yaml's ``generate:`` section.
+
+    book.yaml is the single source of truth; environment variables remain as
+    fallbacks for the individual values left blank there.
+    """
+    gen = getattr(config, "generate", {}) or {}
+    consistency = getattr(config, "consistency", {}) or {}
+    return {
+        "model": resolve_model(gen.get("model") or None),
+        "size": resolve_size(
+            getattr(config, "width_in", 8.5),
+            getattr(config, "height_in", 11.0),
+            consistency.get("aspect_ratio", ""),
+            explicit=gen.get("size") or None,
+        ),
+        "style_id": resolve_style_id(gen.get("style_id") or None),
+    }
+
+
+def auth_headers() -> dict:
+    return {
+        "Authorization": f"Bearer {require_token()}",
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+    }
+
+
+def generate_one(
+    name: str,
+    prompt: str,
+    dest_dir: Path,
+    *,
+    model: str,
+    size: str,
+    style_id: str | None = None,
+    headers: dict | None = None,
+    dry_run: bool = False,
+) -> Path | None:
+    """Generate one image from one prompt; return the saved path or None.
+
+    Shared by the batch ``generate`` command and ``kdp.py regenerate`` so a
+    fixed page is produced with exactly the same settings as the original.
+    """
+    if not prompt or "[SUBJECT" in prompt:
+        print(f"{name}: skipped (empty or unfilled [SUBJECT] placeholder)")
+        return None
+
+    payload = build_payload(prompt, model=model, size=size, style_id=style_id)
+    body = json.dumps(payload).encode("utf-8")
+
+    if dry_run:
+        print(
+            f"{name}: DRY RUN — would POST to {API_URL} "
+            f"(model={model}, size={size}, {len(body)} bytes)"
+        )
+        return None
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    if headers is None:
+        headers = auth_headers()
+    req = urllib.request.Request(API_URL, data=body, headers=headers, method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            response = json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        print(f"{name}: HTTP {e.code} — {e.read().decode('utf-8', errors='replace')}")
+        if e.code == 401:
+            print("Token rejected — check RECRAFT_API_TOKEN.")
+        return None
+    except urllib.error.URLError as e:
+        print(f"{name}: network error — {e.reason}")
+        return None
+
+    try:
+        dest = download_image(extract_image_url(response), dest_dir / f"{name}.png")
+    except (ValueError, urllib.error.URLError, OSError) as e:
+        print(f"{name}: download failed — {e}")
+        return None
+
+    print(f"{name}: saved -> {dest}")
+    return dest
+
+
 def generate_book(
     book_dir: Path,
     *,
@@ -164,63 +248,22 @@ def generate_book(
     input_dir = book_dir / "input"
     input_dir.mkdir(parents=True, exist_ok=True)
 
-    headers = None
-    if not dry_run:
-        headers = {
-            "Authorization": f"Bearer {require_token()}",
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-        }
+    headers = None if dry_run else auth_headers()
 
     done = 0
     for name, prompt in pages:
-        if not prompt or "[SUBJECT" in prompt:
-            print(f"{name}: skipped (empty or unfilled [SUBJECT] placeholder)")
-            continue
-
-        payload = build_payload(
+        dest = generate_one(
+            name,
             prompt,
+            input_dir,
             model=resolved_model,
             size=resolved_size,
             style_id=resolved_style_id,
+            headers=headers,
+            dry_run=dry_run,
         )
-        body = json.dumps(payload).encode("utf-8")
-
-        if dry_run:
-            print(
-                f"{name}: DRY RUN — would POST to {API_URL} "
-                f"(model={resolved_model}, size={resolved_size}, {len(body)} bytes)"
-            )
-            continue
-
-        req = urllib.request.Request(API_URL, data=body, headers=headers, method="POST")
-        try:
-            with urllib.request.urlopen(req, timeout=120) as resp:
-                response = json.loads(resp.read())
-        except urllib.error.HTTPError as e:
-            print(f"{name}: HTTP {e.code} — {e.read().decode('utf-8', errors='replace')}")
-            if e.code == 401:
-                print(
-                    "Token rejected — check RECRAFT_API_TOKEN and rerun with "
-                    "--start to resume."
-                )
-                break
-            continue
-        except urllib.error.URLError as e:
-            print(f"{name}: network error — {e.reason}")
-            continue
-
-        try:
-            dest = download_image(
-                extract_image_url(response), input_dir / f"{name}.png"
-            )
-        except (ValueError, urllib.error.URLError, OSError) as e:
-            print(f"{name}: download failed — {e}")
-            continue
-
-        print(f"{name}: saved -> {dest}")
-        done += 1
-
-        time.sleep(delay)
+        if dest is not None:
+            done += 1
+            time.sleep(delay)
 
     return done

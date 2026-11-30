@@ -2,8 +2,9 @@
 
 Turns a folder of finished coloring-page images into a validated, print-ready
 interior PDF for Amazon KDP. The build step makes zero AI calls and is fully
-deterministic. An optional `generate` command can create the page images with
-Recraft (default) or Adobe Firefly.
+deterministic. Optional `generate` / `regenerate` commands create the page
+images with the provider chosen in `book.yaml` (`generate.provider`: recraft
+or firefly).
 
 ```
 books/my-book/input/001.png ... 050.png
@@ -23,12 +24,15 @@ order:
    the exact number of pages this book will have.
 2. `python kdp.py prompts books/my-book` — scaffold page prompts (and a
    cover prompt, if `cover` is set).
-3. Generate images from those prompts: `python kdp.py generate
-   books/my-book` uses Recraft by default (`--firefly` switches to Adobe
-   Firefly), or generate them in any other tool and drop the results into
-   `input/` — one real image per prompt file.
+3. Set `generate.provider` in `book.yaml`, then generate images from those
+   prompts with `python kdp.py generate books/my-book` — or generate them in
+   any other tool and drop the results into `input/` (one real image per
+   prompt file). If a page comes out wrong, redo just that page with
+   `python kdp.py regenerate books/my-book 025` instead of rerunning the
+   whole batch.
 4. `python kdp.py build books/my-book` — check `qa/report.html`, fix
-   anything flagged, rebuild until status is `PASS`.
+   anything flagged, rebuild until status is `PASS`. The cover title is
+   drawn onto `output/cover.png` here, from `book.yaml`.
 5. `python kdp.py metadata books/my-book` — only now write the KDP listing
    copy, once the interior is final.
 
@@ -116,8 +120,9 @@ command's own flags). There's no separate scripts/task file: this table
 | Command | What it does |
 |---|---|
 | `python kdp.py prompts books/my-book` | Scaffold per-page image-gen prompts from `book.yaml` |
-| `python kdp.py generate books/my-book` | Send prompts to Recraft (default) or Firefly, download into `input/` |
-| `python kdp.py firefly books/my-book` | Legacy alias for `generate --firefly` |
+| `python kdp.py generate books/my-book` | Send prompts to the provider from `book.yaml`, download into `input/` |
+| `python kdp.py regenerate books/my-book 025 cover` | Re-do specific images from their prompts, overwriting `input/` |
+| `python kdp.py firefly books/my-book` | Legacy alias; prefer `generate.provider: firefly` in `book.yaml` |
 | `python kdp.py build books/my-book` | Build `output/interior.pdf` + QA report from `input/` |
 | `python kdp.py validate books/my-book` | Check inputs + existing output, no rebuild |
 | `python kdp.py status books/my-book` | Config summary + last QA status |
@@ -176,10 +181,19 @@ vendor-specific plugin, so it works the same in any of them.
 Once `prompts/*.md` are filled in (subjects written, no `[SUBJECT]`
 placeholders left), `python kdp.py generate` sends them to an image
 generator and drops the results straight into `input/` for you — no manual
-copy-paste. Recraft is the default provider; pass `--firefly` to use Adobe
-Firefly instead.
+copy-paste.
 
-### `kdp.py generate` — Recraft (default)
+**The provider is selected in `book.yaml`, not by a CLI flag:**
+
+```yaml
+generate:
+  provider: recraft   # or: firefly
+  model: recraftv4_1  # Recraft only; "" = library default
+  size: ""            # Recraft only; "" = derive from trim_size (8.5x11 -> 3:4)
+  style_id: ""        # Recraft only; "" = no custom style
+```
+
+### Recraft
 
 Recraft's official, documented API. Create a token at
 [recraft.ai → API tokens](https://www.recraft.ai/app/api/api-keys) (the
@@ -191,32 +205,45 @@ python kdp.py generate books/my-book --dry-run --limit 3   # sanity check first
 python kdp.py generate books/my-book
 ```
 
-The model defaults to Recraft's `recraftv4_1`; use `--model
-recraftv4_1_pro` for 2K output (better for 300 DPI print, costs more) or
-`recraftv4_1_flash_v2` for the cheapest/fastest option. `--size` (or
-`RECRAFT_IMAGE_SIZE`) sets the aspect ratio; by default it's the closest
-ratio Recraft supports to `book.yaml`'s `trim_size` (`8.5x11` → `3:4`).
-`--style-id` (or `RECRAFT_STYLE_ID`) reuses a custom Recraft style across
-every page for visual consistency.
+`generate.model` defaults to `recraftv4_1`; set it to `recraftv4_1_pro` for
+2K output (better for 300 DPI print, costs more) or
+`recraftv4_1_flash_v2` for the cheapest/fastest option. `generate.size` sets
+the aspect ratio (blank = closest Recraft ratio to `trim_size`).
+`generate.style_id` reuses a custom Recraft style across every page.
+Environment variables (`RECRAFT_MODEL`, `RECRAFT_IMAGE_SIZE`,
+`RECRAFT_STYLE_ID`) are only fallbacks when the matching book.yaml value is
+blank.
 
 Recraft returns roughly 1K images by default, so `build` will warn that
 pages were upscaled to the 300 DPI canvas. `recraftv4_1_pro` returns 2K
 images, which reduces that upscale factor substantially (about 1.36x instead
 of 2.85x at 8.5x11) but costs more per page.
 
-### `kdp.py generate --firefly` — Adobe Firefly
+### Firefly
 
-Official, documented Adobe API. Needs a Firefly Services credential from
-the [Adobe Developer Console](https://developer.adobe.com/console): copy
-`.env.example` to `.env` and fill in `FIREFLY_CLIENT_ID` /
-`FIREFLY_CLIENT_SECRET`.
+Official, documented Adobe API. Set `generate.provider: firefly` in
+`book.yaml`. Needs a Firefly Services credential from the [Adobe Developer
+Console](https://developer.adobe.com/console): copy `.env.example` to
+`.env` and fill in `FIREFLY_CLIENT_ID` / `FIREFLY_CLIENT_SECRET`.
 
 ```
-python kdp.py generate books/my-book --firefly --dry-run --limit 3
-python kdp.py generate books/my-book --firefly
+python kdp.py generate books/my-book --dry-run --limit 3
+python kdp.py generate books/my-book
 ```
 
 `python kdp.py firefly books/my-book` still works as a legacy alias.
+
+### Regenerating a single image
+
+If one page (or the cover) came out wrong, redo just that prompt instead of
+rerunning the whole book. It uses the same provider and settings from
+`book.yaml`, and overwrites the corresponding file in `input/`:
+
+```
+python kdp.py regenerate books/my-book 25      # matches prompts/025.md
+python kdp.py regenerate books/my-book cover
+python kdp.py regenerate books/my-book 025 031 --dry-run
+```
 
 ### Shared options
 
@@ -227,6 +254,29 @@ prints the requests without sending them or requiring credentials.
 
 Neither `build` nor `validate` ever calls an image API: generation is a
 separate, explicitly invoked step.
+
+### Cover text
+
+Image generators can't be relied on to spell the title, so the cover
+illustration is generated without words and `build` draws the text onto
+`output/cover.png` from `book.yaml`:
+
+```yaml
+cover_text:
+  enabled: true
+  title: ""        # "" = use the book's `title`
+  subtitle: ""     # "" = use `kdp.subtitle`; false = omit
+  author: ""       # "" = use `kdp.author`; false = omit
+  font: ""         # "" = auto-detect a bold system font, or a path to a .ttf
+  size: 0          # 0 = auto-scale to cover width
+  position: top    # top | bottom
+  text_color: white
+  panel_color: black
+  panel_opacity: 0.55
+```
+
+Set `enabled: false` to keep the generated artwork untouched. `input/cover.png`
+is never modified — only `output/cover.png` gets the text.
 
 ## Generating KDP listing metadata
 
@@ -264,6 +314,22 @@ blank_page:
 output:
   pdf: true
   zip: true
+generate:
+  provider: recraft   # recraft | firefly — no CLI flag needed
+  model: ""
+  size: ""
+  style_id: ""
+cover_text:
+  enabled: true
+  title: ""
+  subtitle: ""
+  author: ""
+  font: ""
+  size: 0
+  position: top
+  text_color: white
+  panel_color: black
+  panel_opacity: 0.55
 ```
 
 Nothing in `src/` hardcodes trim size, DPI, or color mode — it all flows

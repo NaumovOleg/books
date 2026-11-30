@@ -14,8 +14,9 @@ AI coding tool, no MCP server, and no AI API calls in the production path.
 
 ```
 kdp.py            CLI entry point: build / validate / status / clean / prompts / metadata /
-                   generate (optional Recraft/Firefly image generation)
+                   generate / regenerate (Recraft or Firefly, provider from book.yaml)
 src/config.py      book.yaml loading + defaults (all tunables live here)
+src/cover.py       deterministic title text overlay on output/cover.png
 src/images.py      file discovery, natural sort, safe decode, hashing
 src/processing.py  per-image transform: flatten transparency, grayscale,
                    contain-fit onto a white canvas of exact pixel size
@@ -51,8 +52,9 @@ python kdp.py status books/<name>     # config + last QA summary
 python kdp.py clean books/<name>      # wipe work/, output/, qa/ only
 python kdp.py prompts books/<name>    # scaffold books/<name>/prompts/*.md (see skill below)
 python kdp.py metadata books/<name>   # scaffold books/<name>/metadata.md (see skill below)
-python kdp.py generate books/<name>   # optional: Recraft (default) or --firefly, into input/
-python kdp.py firefly books/<name>    # legacy alias for generate --firefly
+python kdp.py generate books/<name>   # optional: provider from book.yaml's generate.provider, into input/
+python kdp.py regenerate books/<name> 025 cover  # redo specific images from their prompts
+python kdp.py firefly books/<name>    # legacy alias; prefer generate.provider: firefly
 python -m unittest discover tests     # test suite
 ```
 
@@ -92,9 +94,10 @@ is the same kind of Claude-Code-only pointer shim described above.
 
 ## Recommended order of operations (for a book, not the codebase)
 
-`book.yaml` (title/description/style, `page_count.min == max`) → `prompts`
-→ `generate` (Recraft by default, or `--firefly`) or generate images
-externally → `input/` → `build` until QA is `PASS` → `metadata`. Writing
+`book.yaml` (title/description/style, `page_count.min == max`,
+`generate.provider`, `cover_text`) → `prompts` → `generate` (provider from
+`book.yaml`) or generate images externally → `input/` → `regenerate` for any
+bad page → `build` until QA is `PASS` → `metadata`. Writing
 `metadata.md` before a clean build describes content that isn't final yet;
 `kdp.py status` flags this, and `validation.check_prompt_coverage` flags a
 prompt-count vs. image-count mismatch. See README.md's "Recommended order of
@@ -102,8 +105,10 @@ operations" for the user-facing version of this.
 
 ## Rules for agents modifying this repo
 
-- **Never modify files under any `books/*/input/`.** Those are the user's
-  source artwork. The pipeline only ever reads them.
+- **Never modify files under any `books/*/input/` from build/validate/status/
+  clean.** Those are the user's source artwork; the pipeline only reads them.
+  The explicit `generate` / `regenerate` commands are the only writers, and
+  `regenerate` overwrites only the specific image(s) the user asked to redo.
 - **Never hardcode trim size, DPI, color mode, or page-count bounds** in
   `src/` or `kdp.py`. Every book-specific value comes from that book's
   `book.yaml` via `src/config.py`.
@@ -120,9 +125,9 @@ operations" for the user-facing version of this.
   `cmd_build`.
 - **Do not add an AI API call to the `build`/`validate`/`status`/`clean`
   commands.** This pipeline must work with zero network access. Image
-  generation lives only in the separate, explicitly invoked `generate`
-  command (Recraft by default, `--firefly` for Adobe Firefly); it must never
-  become a dependency of building the interior PDF.
+  generation lives only in the separate, explicitly invoked `generate` and
+  `regenerate` commands (provider from book.yaml's `generate.provider`); it
+  must never become a dependency of building the interior PDF.
 - **Do not introduce MCP-server or agent-framework dependencies.** Any
   coding agent, or a plain terminal, must be able to run
   `python kdp.py build books/my-book` with nothing beyond `requirements.txt`.

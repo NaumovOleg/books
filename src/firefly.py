@@ -62,6 +62,72 @@ def _extract_image_url(response: dict) -> str:
     return url
 
 
+def auth_headers() -> dict:
+    return {
+        "Content-Type": "application/json",
+        "Accept": "application/json",
+        "x-api-key": os.environ["FIREFLY_CLIENT_ID"],
+        "Authorization": f"Bearer {get_access_token()}",
+    }
+
+
+def generate_one(
+    name: str,
+    prompt: str,
+    dest_dir: Path,
+    *,
+    headers: dict | None = None,
+    dry_run: bool = False,
+) -> Path | None:
+    """Generate one image from one prompt; return the saved path or None.
+
+    Shared by the batch ``generate`` command and ``kdp.py regenerate``.
+    """
+    if not prompt or "[SUBJECT" in prompt:
+        print(f"{name}: skipped (empty or unfilled [SUBJECT] placeholder)")
+        return None
+
+    payload = {
+        "prompt": prompt,
+        "size": _image_size(),
+        "contentClass": os.environ.get("FIREFLY_CONTENT_CLASS", "art"),
+    }
+
+    if dry_run:
+        print(
+            f"{name}: DRY RUN — would POST to {GENERATE_URL} "
+            f"({len(json.dumps(payload))} bytes)"
+        )
+        return None
+
+    dest_dir.mkdir(parents=True, exist_ok=True)
+    if headers is None:
+        headers = auth_headers()
+    req = urllib.request.Request(
+        GENERATE_URL, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=120) as resp:
+            response = json.loads(resp.read())
+    except urllib.error.HTTPError as e:
+        print(f"{name}: HTTP {e.code} — {e.read().decode('utf-8', errors='replace')}")
+        if e.code == 401:
+            print("Token rejected — check FIREFLY_CLIENT_ID/SECRET.")
+        return None
+    except urllib.error.URLError as e:
+        print(f"{name}: network error — {e.reason}")
+        return None
+
+    try:
+        dest = download_image(_extract_image_url(response), dest_dir / f"{name}.png")
+    except (ValueError, urllib.error.URLError, OSError) as e:
+        print(f"{name}: download failed — {e}")
+        return None
+
+    print(f"{name}: saved -> {dest}")
+    return dest
+
+
 def generate_book(
     book_dir: Path,
     *,
@@ -75,51 +141,17 @@ def generate_book(
     result straight into book_dir/input/<page>.<ext> — the folder
     `kdp.py build` reads from, named to match so page order is preserved.
     Returns the number of images generated and saved."""
-    content_class = os.environ.get("FIREFLY_CONTENT_CLASS", "art")
-    size = _image_size()
-
     pages = select_pages(load_pages(book_dir, include_cover), start, limit)
     input_dir = book_dir / "input"
     input_dir.mkdir(parents=True, exist_ok=True)
 
-    headers = None
-    if not dry_run:
-        headers = {
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "x-api-key": os.environ["FIREFLY_CLIENT_ID"],
-            "Authorization": f"Bearer {get_access_token()}",
-        }
+    headers = None if dry_run else auth_headers()
 
     done = 0
     for name, prompt in pages:
-        if not prompt or "[SUBJECT" in prompt:
-            print(f"{name}: skipped (empty or unfilled [SUBJECT] placeholder)")
-            continue
-
-        payload = {"prompt": prompt, "size": size, "contentClass": content_class}
-
-        if dry_run:
-            print(f"{name}: DRY RUN — would POST to {GENERATE_URL} ({len(json.dumps(payload))} bytes)")
-            continue
-
-        req = urllib.request.Request(
-            GENERATE_URL, data=json.dumps(payload).encode("utf-8"), headers=headers, method="POST"
-        )
-        try:
-            with urllib.request.urlopen(req, timeout=120) as resp:
-                response = json.loads(resp.read())
-        except urllib.error.HTTPError as e:
-            print(f"{name}: HTTP {e.code} — {e.read().decode('utf-8', errors='replace')}")
-            if e.code == 401:
-                print("Token rejected — check FIREFLY_CLIENT_ID/SECRET and rerun with --start to resume.")
-                break
-            continue
-
-        dest = download_image(_extract_image_url(response), input_dir / f"{name}.png")
-        print(f"{name}: saved -> {dest}")
-        done += 1
-
-        time.sleep(delay)
+        dest = generate_one(name, prompt, input_dir, headers=headers, dry_run=dry_run)
+        if dest is not None:
+            done += 1
+            time.sleep(delay)
 
     return done
