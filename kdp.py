@@ -626,6 +626,8 @@ def cmd_generate(args: argparse.Namespace) -> int:
             width_in=config.width_in,
             height_in=config.height_in,
             aspect_ratio_hint=config.consistency.get("aspect_ratio", ""),
+            monochrome=bool(config.generate.get("monochrome", False)),
+            monochrome_threshold=int(config.line_art.get("threshold", 170)),
             **settings,
         )
     else:
@@ -665,10 +667,19 @@ def cmd_regenerate(args: argparse.Namespace) -> int:
     if provider == "recraft":
         settings = recraftmod.settings_from_config(config)
         headers = None if dry_run else recraftmod.auth_headers()
+        monochrome = bool(config.generate.get("monochrome", False))
+        monochrome_threshold = int(config.line_art.get("threshold", 170))
 
         def generate_one(name: str, prompt: str) -> Path | None:
             return recraftmod.generate_one(
-                name, prompt, input_dir, headers=headers, dry_run=dry_run, **settings
+                name,
+                prompt,
+                input_dir,
+                headers=headers,
+                dry_run=dry_run,
+                monochrome=monochrome,
+                monochrome_threshold=monochrome_threshold,
+                **settings,
             )
     else:
         headers = None if dry_run else fireflymod.auth_headers()

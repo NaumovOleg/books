@@ -1,0 +1,137 @@
+title: "Girl and Dog Christmas Coloring Book"
+
+description: >-
+  A girl in a red knit hat and her scruffy tan puppy with a green scarf enjoy
+  cozy Christmas days: tree, cookies, snowy walks, caroling, gifts, fireside.
+
+style: >-
+  Strict monochrome black ink on pure white paper, coloring book line art, cozy
+  Christmas style, thick smooth outlines, rounded shapes, large open areas,
+  no shading, no gradients, no gray, no color anywhere, no red, no green,
+  no gold, no text, no watermark, centered.
+
+cover_style: >-
+  Warm full-color Christmas storybook illustration: a cheerful little girl in a
+  red knit hat hugging her scruffy tan puppy with a green scarf, snowy cottage
+  window, glowing tree, soft red green and gold palette, polished inviting book
+  cover composition, clearly readable at thumbnail size, no text, no watermark.
+
+trim_size:
+  width_in: 8.5
+  height_in: 11
+
+consistency:
+  character_style: "same girl in red knit hat and mittens, same scruffy tan puppy with floppy ears and green scarf"
+  line_style: "bold smooth closed outlines, no hairlines"
+  complexity: "bold and easy, low detail, large open areas for crayons and markers"
+  target_age: "children ages 4-8 and cozy coloring fans"
+  aspect_ratio: ""
+
+dpi: 300
+prompt_max_chars: 1050
+page_count:
+  min: 100
+  max: 100
+background: white
+color_mode: grayscale
+image_fit: contain
+
+safe_margin_in: 0.25
+extra_safe_margin_in: 0.05
+cover_bleed_in: 0.125
+cover_back: ""
+cover_spine_in: 0.0
+
+# Crisp black/white line art: threshold + light sharpen after Recraft upscale.
+line_art:
+  enhance: true
+  threshold: 170
+  unsharp_radius: 0.6
+  unsharp_percent: 60
+  unsharp_threshold: 3
+  upscale_filter: lanczos
+  antialias_blur: 1.0
+
+blank_page:
+  action: warning
+  min_nonwhite_fraction: 0.001
+
+source_resolution:
+  min_dpi: 200
+  action: warning
+
+output:
+  pdf: true
+  zip: true
+cover: "cover.png"
+
+generate:
+  provider: recraft
+  monochrome: true
+
+# The title is rendered onto cover.png deterministically at build time.
+cover_text:
+  enabled: true
+  title: ""
+  subtitle: ""
+  author: false
+  font: ""
+  size: 170
+  position: top
+  text_color: white
+  panel_color: "#173a2b"
+  panel_opacity: 0.72
+
+kdp:
+  language: english
+  paper_type: white
+  subtitle: "Bold & Easy Cozy Holiday Scenes for Kids and Families"
+
+  author:
+    first_name: Oleg
+    last_name: Naumov
+
+  contributors: []
+  series:
+    title: ""
+    number: ""
+  edition_number: ""
+
+  description: |-
+    Celebrate Christmas with a cheerful little girl and her scruffy tan puppy.
+    This cozy coloring book has 100 pages of bold, easy holiday scenes: trimming
+    the tree, baking cookies, snowy walks, caroling, wrapping gifts, window seats,
+    and quiet evenings by the fire.
+
+    Every page uses thick smooth outlines and large open areas, so little hands
+    can color with crayons, markers, or pencils without squinting at tiny details.
+    The same girl and the same puppy appear throughout, which makes the book feel
+    like a gentle story you can color page by page.
+
+    A screen-free Christmas activity for children ages 4-8, families, and anyone
+    who loves cozy holiday art. A thoughtful stocking stuffer or gift for dog
+    lovers. The cat joins the adventure in the next book.
+
+  is_public_domain: false
+  is_adult_content: false
+  reading_age:
+    min: 4
+    max: 8
+  primary_marketplace: us
+
+  categories:
+    - "Children's Books > Activities, Crafts & Games > Coloring Books"
+    - "Children's Books > Holidays & Celebrations > Christmas"
+    - "Children's Books > Animals > Dogs"
+
+  keywords:
+    - "christmas girl and dog coloring book"
+    - "cozy christmas coloring book for kids"
+    - "bold and easy christmas coloring pages"
+    - "holiday coloring book ages 4-8"
+    - "cute dog coloring book for children"
+    - "easy christmas coloring pages for toddlers"
+    - "christmas stocking stuffer coloring book"
+
+  low_content_book: false
+  large_print: false

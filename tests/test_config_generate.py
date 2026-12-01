@@ -28,13 +28,23 @@ class TestGenerateConfig(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             config = load_config(write_config(tmp))
             self.assertEqual(config.generator_provider, "recraft")
-            self.assertEqual(config.generate, {"provider": "recraft"})
+            self.assertEqual(
+                config.generate, {"provider": "recraft", "monochrome": False}
+            )
 
     def test_provider_read_from_book_yaml(self):
         with tempfile.TemporaryDirectory() as tmp:
             book_dir = write_config(tmp, "\ngenerate:\n  provider: firefly\n")
             config = load_config(book_dir)
             self.assertEqual(config.generator_provider, "firefly")
+
+    def test_monochrome_read_from_book_yaml(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = write_config(
+                tmp, "\ngenerate:\n  provider: recraft\n  monochrome: true\n"
+            )
+            config = load_config(book_dir)
+            self.assertTrue(config.generate["monochrome"])
 
     def test_invalid_provider_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:

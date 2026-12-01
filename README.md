@@ -78,13 +78,16 @@ Skip Steps 2–4 if you already have your own finished images — just put them 
 
 ```
 generate:
-  provider: recraft       # or firefly — this is the only place to switch
+  provider: recraft       # or firefly
+  monochrome: false       # true = force interior pages to pure black/white
 ```
 
-No CLI flag selects the provider. Recraft needs `RECRAFT_API_TOKEN` in `.env`;
-Firefly needs `FIREFLY_CLIENT_ID` / `FIREFLY_CLIENT_SECRET`. Recraft's model,
-size, style and upscale are set in `.env` (see `.env.example`) — not in
-`book.yaml`.
+No CLI flag selects the provider. `monochrome: true` thresholds every generated
+interior page to black-and-white at download time (the cover stays full color);
+use it when the model adds color despite a "no color" prompt. Recraft needs
+`RECRAFT_API_TOKEN` in `.env`; Firefly needs `FIREFLY_CLIENT_ID` /
+`FIREFLY_CLIENT_SECRET`. Recraft's model, size, style and upscale are set in
+`.env` (see `.env.example`) — not in `book.yaml`.
 
 ### Step 4 — Generate the images
 
@@ -303,10 +306,13 @@ copy-paste.
 
 ```yaml
 generate:
-  provider: recraft   # or: firefly — the only generator setting in book.yaml
+  provider: recraft   # or: firefly
+  monochrome: true    # threshold interior pages to pure black/white; cover stays color
 ```
 
-Recraft quality controls live in `.env`:
+`monochrome` applies to Recraft generation only (`generate`/`regenerate`); the
+build pipeline still just reads whatever is in `input/`. Recraft quality
+controls live in `.env`:
 
 ```dotenv
 RECRAFT_MODEL=recraftv4_1       # cheap 1K model
@@ -464,6 +470,7 @@ output:
   zip: true
 generate:
   provider: recraft      # recraft | firefly — no CLI flag needed
+  monochrome: false      # true = pure black/white interiors (cover stays color)
                          # Recraft model/size/style/upscale live in .env
 kdp:
   paper_type: white   # white | cream | color — drives the cover spine width

@@ -10,6 +10,8 @@ import mimetypes
 import urllib.request
 from pathlib import Path
 
+from PIL import Image
+
 
 def download_image(url: str, dest: Path, *, timeout: int = 120) -> Path:
     """Fetch ``url`` and write it next to ``dest`` with the right extension.
@@ -24,4 +26,23 @@ def download_image(url: str, dest: Path, *, timeout: int = 120) -> Path:
         ext = ".jpg"
     dest = dest.with_suffix(ext)
     dest.write_bytes(data)
+    return dest
+
+
+def force_monochrome(path: Path, *, threshold: int = 170) -> Path:
+    """Replace an image with pure black/white pixels, in place.
+
+    Image generators occasionally add color even when a prompt says otherwise.
+    This makes a source page unambiguously a coloring page before it reaches
+    input/. ``threshold`` follows the same 0-255 scale as line_art.threshold.
+    """
+    with Image.open(path) as image:
+        gray = image.convert("L").point(
+            lambda value: 255 if value >= threshold else 0
+        )
+        mono = gray.convert("1")
+        dest = path.with_suffix(".png")
+        mono.save(dest, format="PNG")
+    if dest != path:
+        path.unlink(missing_ok=True)
     return dest

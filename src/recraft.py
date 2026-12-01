@@ -18,7 +18,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
-from .download import download_image
+from .download import download_image, force_monochrome
 from .pagefiles import load_pages, select_pages
 
 API_URL = "https://external.api.recraft.ai/v1/images/generations"
@@ -231,6 +231,8 @@ def generate_one(
     upscale: str | None = None,
     headers: dict | None = None,
     dry_run: bool = False,
+    monochrome: bool = False,
+    monochrome_threshold: int = 170,
 ) -> Path | None:
     """Generate one image from one prompt; return the saved path or None.
 
@@ -279,6 +281,9 @@ def generate_one(
         print(f"{name}: download failed — {e}")
         return None
 
+    if monochrome and name != "cover":
+        dest = force_monochrome(dest, threshold=monochrome_threshold)
+
     suffix = " (crisp-upscaled)" if did_upscale else ""
     print(f"{name}: saved -> {dest}{suffix}")
     return dest
@@ -299,6 +304,8 @@ def generate_book(
     width_in: float = 8.5,
     height_in: float = 11.0,
     aspect_ratio_hint: str = "",
+    monochrome: bool = False,
+    monochrome_threshold: int = 170,
 ) -> int:
     """POST one Recraft request per prompt file and save results in input/.
 
@@ -329,6 +336,8 @@ def generate_book(
             upscale=resolved_upscale,
             headers=headers,
             dry_run=dry_run,
+            monochrome=monochrome,
+            monochrome_threshold=monochrome_threshold,
         )
         if dest is not None:
             done += 1

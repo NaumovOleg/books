@@ -66,6 +66,9 @@ DEFAULTS = {
     # Recraft quality knobs (model/size/style/upscale) live in .env, not here.
     "generate": {
         "provider": "recraft",  # recraft | firefly
+        # When true, generated interior pages are thresholded to pure
+        # black-and-white PNGs at download time. Covers stay full color.
+        "monochrome": False,
     },
     # Text drawn onto output/cover.png at build time. Image generators are
     # unreliable at spelling, so the title is added programmatically instead.
@@ -263,8 +266,13 @@ cover_style: "{cover_style}"
 # not here: the default cheap combo is 1K generation + crisp upscale (~$0.039
 # per page), which reaches ~377 DPI on an 8.5x11 print area. Pro 2K is ~6x
 # pricier and available via RECRAFT_MODEL=recraftv4_1_pro.
+# monochrome: true thresholds every generated INTERIOR page to pure black and
+# white at download time (the cover is left full color). Models sometimes add
+# color despite a "no color" prompt; this makes the source files reliably
+# black-and-white before the build pipeline ever sees them.
 generate:
   provider: recraft
+  monochrome: false
 
 # Text drawn onto output/cover.png at build time. Image models can't be
 # trusted to spell the title correctly, so the cover image is generated
