@@ -92,6 +92,36 @@ def check_blank_page(filename: str, nonwhite_fraction: float, config: BookConfig
     ]
 
 
+def check_source_resolution(
+    filename: str, width: int, height: int, config: BookConfig
+) -> list[Issue]:
+    """Flag source images too small for the printable area.
+
+    Effective DPI is measured against trim size minus safe margins — the area
+    an interior page actually fills after processing. A 1K Recraft page at
+    8.5x11 in with 0.25 in margins is only ~112 DPI there and looks soft in
+    print, even though the PDF is technically "300 DPI" canvas metadata.
+    """
+    min_dpi = float(config.source_min_dpi)
+    if min_dpi <= 0 or not width or not height:
+        return []
+    usable_w = max(0.001, config.width_in - 2 * config.safe_margin_in)
+    usable_h = max(0.001, config.height_in - 2 * config.safe_margin_in)
+    effective_dpi = min(width / usable_w, height / usable_h)
+    if effective_dpi >= min_dpi:
+        return []
+    level = "ERROR" if config.source_resolution_action == "fail" else "WARNING"
+    return [
+        Issue(
+            level,
+            "low_resolution",
+            f"{filename} is {width}x{height} px (~{effective_dpi:.0f} DPI on the "
+            f"printable area; configured minimum {min_dpi:.0f} DPI) — regenerate "
+            f"it at higher resolution before publishing.",
+        )
+    ]
+
+
 def check_pdf(result: PdfValidationResult) -> list[Issue]:
     issues = []
     if not result.exists:

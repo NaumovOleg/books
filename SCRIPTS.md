@@ -10,7 +10,7 @@
 | Команда | Что делает | Флаги и примечания |
 |---|---|---|
 | `prompts <book_dir>` | Создаёт заготовки промптов `prompts/001.md … NNN.md` и `cover.md` из `book.yaml` | `--force` перезаписывает промпты и удаляет пронумерованные файлы сверх нового `page_count` (по умолчанию — нет). При первом запуске создаёт `book.yaml` и папки `input/work/output/qa` |
-| `generate <book_dir>` | Отправляет промпты выбранному провайдеру и скачивает картинки в `input/` | `--dry-run`, `--limit N`, `--start N` (продолжить со страницы N), `--delay S`, `--include-cover` / `--no-include-cover`. Провайдер и модель — **только из `book.yaml`** (`generate.provider`), флагов нет |
+| `generate <book_dir>` | Отправляет промпты выбранному провайдеру и скачивает картинки в `input/` | `--dry-run`, `--limit N`, `--start N` (продолжить со страницы N), `--delay S`, `--include-cover` / `--no-include-cover`. Провайдер — из `book.yaml` (`generate.provider`), модель/качество Recraft — из `.env`, флагов нет |
 | `regenerate <book_dir> <страница...>` | Перегенерирует конкретные картинки из их промптов, перезаписывая `input/` | `--dry-run`. `25` найдёт `025.md`, `cover` — `cover.md`. Настройки те же, что у `generate` |
 | `build <book_dir>` | Полный пайплайн: `input/` → `output/interior.pdf`, `cover.pdf` (разворот для KDP), `cover_front.pdf`, `cover.png`, `interior.zip`, `manifest.json`, `qa/` | Перед сборкой удаляет `work/`, `output/`, `qa/`. `input/` не трогает. Код 0 = PASS/WARNING, 1 = FAILED |
 | `validate <book_dir>` | Проверяет исходники и уже собранный PDF, ничего не пересобирает | Только чтение; нужен существующий `book.yaml` |
@@ -34,7 +34,9 @@ cp .env.example .env               # только для generate / regenerate
 ```
 
 В `.env` заполните токен выбранного провайдера (`RECRAFT_API_TOKEN` либо
-`FIREFLY_CLIENT_ID` / `FIREFLY_CLIENT_SECRET`).
+`FIREFLY_CLIENT_ID` / `FIREFLY_CLIENT_SECRET`). Для Recraft там же лежат
+`RECRAFT_MODEL`, `RECRAFT_UPSCALE`, `RECRAFT_IMAGE_SIZE`, `RECRAFT_STYLE_ID`
+(скопируйте блок из `.env.example`; по умолчанию дешёвый 1K + crisp upscale).
 
 ### Шаг 1. Создать книгу и настроить `book.yaml`
 
@@ -49,7 +51,11 @@ python kdp.py prompts books/my-book
 - `title`, `description`, `style` — содержание и стиль;
 - `page_count.min` и `page_count.max` — оба равны точному числу страниц, например `40`;
 - `cover: "cover.png"` — если нужна отдельная цветная обложка;
-- `generate.provider: recraft` (или `firefly`), модель/размер;
+- `generate.provider: recraft` (или `firefly`) — только провайдер. Модель,
+  размер, стиль и апскейл Recraft задаются в `.env` (дешёвый комбо: 1K + crisp
+  upscale, ~$0.039 за страницу);
+- `source_resolution` — минимальное эффективное DPI исходника на печатной
+  области (по умолчанию 200, `warning`); старые 1K-страницы попадут в QA;
 - `safe_margin_in: 0.25` и `cover_bleed_in: 0.125` — KDP-безопасные отступы
   внутри и вылет обложки;
 - `cover_back` — файл задней обложки в `input/` (пусто = белая), `cover_spine_in`
@@ -91,12 +97,22 @@ grep -R '\[SUBJECT' books/my-book/prompts/     # пусто = все запол�
 ```yaml
 generate:
   provider: recraft   # или firefly — единственное место переключения
-  model: recraftv4_1
-  size: "3:4"
-  style_id: ""
 ```
 
-Флага `--recraft` / `--firefly` больше нет.
+Флага `--recraft` / `--firefly` больше нет. Качество Recraft — в `.env`:
+
+```dotenv
+RECRAFT_MODEL=recraftv4_1     # дешёвая 1K-модель ($0.035)
+RECRAFT_UPSCALE=crisp         # + $0.004 => ~3018x4096 (~377 DPI)
+RECRAFT_IMAGE_SIZE=3:4        # пусто = вывести из trim_size
+RECRAFT_STYLE_ID=             # опциональный стиль
+```
+
+По умолчанию дешёвый комбо: `recraftv4_1` выдаёт 896x1216, затем crisp upscale
+Recraft ($\approx$ 3018x4096, ~377 эффективных DPI на области 8.5x11 с отступом
+0.25 in). Это $\approx$ $0.039 за страницу вместо $0.21 у 2K Pro. Сырой 1K без
+апскейла (~112 DPI) `build`/`validate` помечают как `low_resolution`.
+`RECRAFT_MODEL=recraftv4_1_pro` даёт нативный 2K, но в ~6 раз дороже.
 
 ### Шаг 4. Сгенерировать картинки
 

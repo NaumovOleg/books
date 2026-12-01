@@ -22,8 +22,16 @@ from .download import download_image
 from .pagefiles import load_pages, select_pages
 
 API_URL = "https://external.api.recraft.ai/v1/images/generations"
+UPSCALE_URL = "https://external.api.recraft.ai/v1/images/crispUpscale"
+# Cheap 1K generation + Recraft's crisp upscale is the default combo: 1K is
+# $0.035/image and crisp upscale is $0.004/image, together ~$0.039/image.
+# That beats the 2K Pro model ($0.21/image) for bold line art: a 896x1216 page
+# comes back from crispUpscale at 3018x4096 (~377 DPI on the printable area).
+# Model/size/style/upscale are configured in .env, not in book.yaml.
 DEFAULT_MODEL = "recraftv4_1"
 DEFAULT_SIZE = "3:4"
+DEFAULT_UPSCALE = "crisp"
+SUPPORTED_UPSCALE = {"crisp", "none"}
 TOKEN_ENV_VARS = ("RECRAFT_API_TOKEN", "RECRAFT_TOKEN", "recraft-token")
 
 # Recraft accepts a fixed set of aspect ratios (see the API appendix). Fixed
@@ -67,6 +75,21 @@ def resolve_model(explicit: str | None = None) -> str:
 def resolve_style_id(explicit: str | None = None) -> str | None:
     value = (explicit or os.environ.get("RECRAFT_STYLE_ID") or "").strip()
     return value or None
+
+
+def resolve_upscale(explicit: str | None = None) -> str:
+    """``crisp`` (cheap API upscale, default) or ``none`` (raw generator output)."""
+    value = (
+        explicit
+        or os.environ.get("RECRAFT_UPSCALE")
+        or DEFAULT_UPSCALE
+    ).strip().lower()
+    if value not in SUPPORTED_UPSCALE:
+        raise SystemExit(
+            f"Unsupported RECRAFT_UPSCALE '{value}'. "
+            f"Supported: {', '.join(sorted(SUPPORTED_UPSCALE))}"
+        )
+    return value
 
 
 def _ratio_value(label: str) -> float | None:
@@ -135,23 +158,57 @@ def extract_image_url(response: dict) -> str:
         raise ValueError(f"No image URL in Recraft response: {response}") from None
 
 
-def settings_from_config(config) -> dict:
-    """Resolve Recraft settings from book.yaml's ``generate:`` section.
+def extract_upscale_url(response: dict) -> str:
+    try:
+        return response["image"]["url"]
+    except (KeyError, TypeError):
+        raise ValueError(f"No upscaled image URL in Recraft response: {response}") from None
 
-    book.yaml is the single source of truth; environment variables remain as
-    fallbacks for the individual values left blank there.
+
+def upscale_image_url(
+    name: str, image_url: str, headers: dict, *, timeout: int = 120
+) -> tuple[str, bool]:
+    """Run Recraft's cheap crisp upscale on a generated image URL.
+
+    Returns ``(url, did_upscale)``. On an API/network error the original URL
+    is returned so generation still produces a page, with a printed warning.
     """
-    gen = getattr(config, "generate", {}) or {}
+    body = json.dumps({"image_url": image_url, "image_format": "png"}).encode("utf-8")
+    req = urllib.request.Request(
+        UPSCALE_URL, data=body, headers=headers, method="POST"
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            response = json.loads(resp.read())
+        return extract_upscale_url(response), True
+    except urllib.error.HTTPError as e:
+        detail = e.read().decode("utf-8", errors="replace")
+        print(f"{name}: crisp upscale HTTP {e.code} — {detail}; keeping original")
+    except urllib.error.URLError as e:
+        print(f"{name}: crisp upscale network error — {e.reason}; keeping original")
+    except (ValueError, json.JSONDecodeError) as e:
+        print(f"{name}: crisp upscale response error — {e}; keeping original")
+    return image_url, False
+
+
+def settings_from_config(config) -> dict:
+    """Resolve Recraft quality settings from .env (model/size/style/upscale).
+
+    book.yaml only selects the provider (``generate.provider``) and supplies
+    the trim-size/aspect-ratio hint used when ``RECRAFT_IMAGE_SIZE`` is blank.
+    Keeping the model in .env makes it cheap to switch between the 1K+crisp
+    combo and the expensive Pro model without editing each book's config.
+    """
     consistency = getattr(config, "consistency", {}) or {}
     return {
-        "model": resolve_model(gen.get("model") or None),
+        "model": resolve_model(),
         "size": resolve_size(
             getattr(config, "width_in", 8.5),
             getattr(config, "height_in", 11.0),
             consistency.get("aspect_ratio", ""),
-            explicit=gen.get("size") or None,
         ),
-        "style_id": resolve_style_id(gen.get("style_id") or None),
+        "style_id": resolve_style_id(),
+        "upscale": resolve_upscale(),
     }
 
 
@@ -171,6 +228,7 @@ def generate_one(
     model: str,
     size: str,
     style_id: str | None = None,
+    upscale: str | None = None,
     headers: dict | None = None,
     dry_run: bool = False,
 ) -> Path | None:
@@ -183,13 +241,14 @@ def generate_one(
         print(f"{name}: skipped (empty or unfilled [SUBJECT] placeholder)")
         return None
 
+    resolved_upscale = resolve_upscale(upscale)
     payload = build_payload(prompt, model=model, size=size, style_id=style_id)
     body = json.dumps(payload).encode("utf-8")
 
     if dry_run:
         print(
             f"{name}: DRY RUN — would POST to {API_URL} "
-            f"(model={model}, size={size}, {len(body)} bytes)"
+            f"(model={model}, size={size}, upscale={resolved_upscale}, {len(body)} bytes)"
         )
         return None
 
@@ -209,13 +268,19 @@ def generate_one(
         print(f"{name}: network error — {e.reason}")
         return None
 
+    image_url = extract_image_url(response)
+    did_upscale = False
+    if resolved_upscale == "crisp":
+        image_url, did_upscale = upscale_image_url(name, image_url, headers)
+
     try:
-        dest = download_image(extract_image_url(response), dest_dir / f"{name}.png")
+        dest = download_image(image_url, dest_dir / f"{name}.png")
     except (ValueError, urllib.error.URLError, OSError) as e:
         print(f"{name}: download failed — {e}")
         return None
 
-    print(f"{name}: saved -> {dest}")
+    suffix = " (crisp-upscaled)" if did_upscale else ""
+    print(f"{name}: saved -> {dest}{suffix}")
     return dest
 
 
@@ -230,6 +295,7 @@ def generate_book(
     model: str | None = None,
     size: str | None = None,
     style_id: str | None = None,
+    upscale: str | None = None,
     width_in: float = 8.5,
     height_in: float = 11.0,
     aspect_ratio_hint: str = "",
@@ -243,6 +309,7 @@ def generate_book(
         width_in, height_in, aspect_ratio_hint, explicit=size
     )
     resolved_style_id = resolve_style_id(style_id)
+    resolved_upscale = resolve_upscale(upscale)
 
     pages = select_pages(load_pages(book_dir, include_cover), start, limit)
     input_dir = book_dir / "input"
@@ -259,6 +326,7 @@ def generate_book(
             model=resolved_model,
             size=resolved_size,
             style_id=resolved_style_id,
+            upscale=resolved_upscale,
             headers=headers,
             dry_run=dry_run,
         )

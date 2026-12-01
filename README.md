@@ -78,14 +78,13 @@ Skip Steps 2–4 if you already have your own finished images — just put them 
 
 ```
 generate:
-  provider: recraft   # or firefly — this is the only place to switch
-  model: recraftv4_1
-  size: "3:4"
-  style_id: ""
+  provider: recraft       # or firefly — this is the only place to switch
 ```
 
 No CLI flag selects the provider. Recraft needs `RECRAFT_API_TOKEN` in `.env`;
-Firefly needs `FIREFLY_CLIENT_ID` / `FIREFLY_CLIENT_SECRET`.
+Firefly needs `FIREFLY_CLIENT_ID` / `FIREFLY_CLIENT_SECRET`. Recraft's model,
+size, style and upscale are set in `.env` (see `.env.example`) — not in
+`book.yaml`.
 
 ### Step 4 — Generate the images
 
@@ -301,10 +300,16 @@ copy-paste.
 
 ```yaml
 generate:
-  provider: recraft   # or: firefly
-  model: recraftv4_1  # Recraft only; "" = library default
-  size: ""            # Recraft only; "" = derive from trim_size (8.5x11 -> 3:4)
-  style_id: ""        # Recraft only; "" = no custom style
+  provider: recraft   # or: firefly — the only generator setting in book.yaml
+```
+
+Recraft quality controls live in `.env`:
+
+```dotenv
+RECRAFT_MODEL=recraftv4_1       # cheap 1K model
+RECRAFT_UPSCALE=crisp           # cheap API upscale -> ~3018x4096 at 3:4
+RECRAFT_IMAGE_SIZE=3:4          # blank = derive from trim_size
+RECRAFT_STYLE_ID=               # optional custom style
 ```
 
 ### Recraft
@@ -319,19 +324,20 @@ python kdp.py generate books/my-book --dry-run --limit 3   # sanity check first
 python kdp.py generate books/my-book
 ```
 
-`generate.model` defaults to `recraftv4_1`; set it to `recraftv4_1_pro` for
-2K output (better for 300 DPI print, costs more) or
-`recraftv4_1_flash_v2` for the cheapest/fastest option. `generate.size` sets
-the aspect ratio (blank = closest Recraft ratio to `trim_size`).
-`generate.style_id` reuses a custom Recraft style across every page.
-Environment variables (`RECRAFT_MODEL`, `RECRAFT_IMAGE_SIZE`,
-`RECRAFT_STYLE_ID`) are only fallbacks when the matching book.yaml value is
-blank.
+The default is a **cheap print-quality combo**: `recraftv4_1` generates a 1K
+image (896x1216 at 3:4, $0.035) and `RECRAFT_UPSCALE=crisp` asks Recraft's
+crisp-upscale endpoint to cleanly enlarge it to ~3018x4096 for another $0.004.
+That is ~377 effective DPI on an 8.5x11 page with 0.25 in margins — enough for
+publication — at ~$0.039/image instead of $0.21 for the 2K Pro model. The
+`line_art` config then snaps the enlarged edges to crisp black/white.
 
-Recraft returns roughly 1K images by default, so `build` will warn that
-pages were upscaled to the 300 DPI canvas. `recraftv4_1_pro` returns 2K
-images, which reduces that upscale factor substantially (about 1.36x instead
-of 2.85x at 8.5x11) but costs more per page.
+Set `RECRAFT_UPSCALE=none` for drafts (raw 1K output, ~112 DPI), or
+`RECRAFT_MODEL=recraftv4_1_pro` if you want native 2K generation at ~6x the
+cost. `RECRAFT_IMAGE_SIZE` sets the aspect ratio (blank = closest Recraft
+ratio to `trim_size`), and `RECRAFT_STYLE_ID` reuses a custom Recraft style
+across pages. `build`/`validate` flag any source under
+`source_resolution.min_dpi` (200 by default), so raw 1K pages can't silently
+ship in a book.
 
 ### Firefly
 
@@ -446,14 +452,15 @@ line_art:
 blank_page:
   action: warning        # warning | fail
   min_nonwhite_fraction: 0.001
+source_resolution:
+  min_dpi: 200           # effective DPI on the printable area; 0 disables
+  action: warning        # warning | fail — flags low-res source images
 output:
   pdf: true
   zip: true
 generate:
-  provider: recraft   # recraft | firefly — no CLI flag needed
-  model: ""
-  size: ""
-  style_id: ""
+  provider: recraft      # recraft | firefly — no CLI flag needed
+                         # Recraft model/size/style/upscale live in .env
 kdp:
   paper_type: white   # white | cream | color — drives the cover spine width
 cover_text:
@@ -476,9 +483,10 @@ from this file.
 
 - **PASS** — no issues, ready to upload.
 - **WARNING** — build succeeded but something needs a human look (duplicate
-  pages or a near-blank page). Output is still produced; check
-  `qa/report.html` before uploading. Low-res source upscaling is recorded
-  per page in `output/manifest.json` rather than changing this status.
+  pages, a near-blank page, or a source image under
+  `source_resolution.min_dpi`). Output is still produced; check
+  `qa/report.html` before uploading. Set `source_resolution.action: fail` if
+  low-res pages should stop the build instead.
 - **FAILED** — a source image was corrupt/unreadable, page count is outside
   the configured bounds, or the generated PDF itself failed validation. The
   terminal prints `BUILD FAILED` with the exact file and reason; fix the

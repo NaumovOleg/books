@@ -118,6 +118,9 @@ def cmd_build(args: argparse.Namespace) -> int:
             print(f"Invalid cover image:\n{e.path.name}\n")
             print(f"Reason:\n{e.reason}")
             return 1
+        issues += valmod.check_source_resolution(
+            f"COVER: {cover_path.name}", loaded_cover.width, loaded_cover.height, config
+        )
         cover_processed = procmod.process_image(loaded_cover.image, replace(config, color_mode="rgb"))
         loaded_cover.image.close()
         cover_image = covermod.add_cover_text(cover_processed.image, config)
@@ -235,6 +238,9 @@ def cmd_build(args: argparse.Namespace) -> int:
             print(f"Reason:\n{e.reason}")
             return 1
 
+        issues += valmod.check_source_resolution(
+            src_path.name, loaded.width, loaded.height, config
+        )
         result = procmod.process_image(loaded.image, config)
         loaded.image.close()
 
@@ -356,11 +362,31 @@ def cmd_validate(args: argparse.Namespace) -> int:
     input_dir = book_dir / "input"
     output_dir = book_dir / "output"
 
-    source_paths = imgmod.discover_images(input_dir)
+    all_source_paths = imgmod.discover_images(input_dir)
     excluded = {name for name in (config.cover_filename, config.cover_back_filename) if name}
-    source_paths = [p for p in source_paths if p.name not in excluded]
+    source_paths = [p for p in all_source_paths if p.name not in excluded]
     issues: list[valmod.Issue] = []
     content_hashes = []
+
+    if config.cover_filename:
+        cover_candidates = [
+            p for p in all_source_paths if p.name == config.cover_filename
+        ]
+        if cover_candidates:
+            try:
+                loaded_cover = imgmod.safe_open(cover_candidates[0])
+            except imgmod.ImageDecodeError as e:
+                issues.append(
+                    valmod.Issue("ERROR", "invalid_image", f"{e.path.name}: {e.reason}")
+                )
+            else:
+                issues += valmod.check_source_resolution(
+                    f"COVER: {cover_candidates[0].name}",
+                    loaded_cover.width,
+                    loaded_cover.height,
+                    config,
+                )
+                loaded_cover.image.close()
 
     for src_path in source_paths:
         try:
@@ -369,6 +395,9 @@ def cmd_validate(args: argparse.Namespace) -> int:
             issues.append(valmod.Issue("ERROR", "invalid_image", f"{e.path.name}: {e.reason}"))
             continue
         content_hashes.append((src_path.name, loaded.content_hash))
+        issues += valmod.check_source_resolution(
+            src_path.name, loaded.width, loaded.height, config
+        )
         fraction = procmod.nonwhite_fraction(loaded.image.convert("RGB"))
         issues += valmod.check_blank_page(src_path.name, fraction, config)
         loaded.image.close()

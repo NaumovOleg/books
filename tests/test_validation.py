@@ -7,6 +7,7 @@ from src.validation import (
     check_blank_page,
     check_page_count,
     check_prompt_coverage,
+    check_source_resolution,
     detect_duplicates,
     overall_status,
 )
@@ -65,6 +66,29 @@ class TestValidation(unittest.TestCase):
     def test_blank_page_fail_when_configured(self):
         issues = check_blank_page("x.png", 0.0, make_config(blank_page_action="fail"))
         self.assertEqual(issues[0].level, "ERROR")
+
+    def test_low_resolution_warns_by_default(self):
+        # 8.5x11 in minus 0.25 in margins = 8x10.5 in printable area.
+        # 896x1216 px is ~112 DPI on that area.
+        issues = check_source_resolution("001.png", 896, 1216, make_config())
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0].code, "low_resolution")
+        self.assertEqual(issues[0].level, "WARNING")
+        self.assertIn("112 DPI", issues[0].message)
+
+    def test_low_resolution_errors_when_configured(self):
+        issues = check_source_resolution(
+            "001.png", 896, 1216, make_config(source_resolution_action="fail")
+        )
+        self.assertEqual(issues[0].level, "ERROR")
+
+    def test_high_resolution_passes(self):
+        # Recraft 2K at 3:4 = 1792x2432 px, ~224 DPI on the printable area.
+        self.assertEqual(check_source_resolution("001.png", 1792, 2432, make_config()), [])
+
+    def test_resolution_check_can_be_disabled(self):
+        config = make_config(source_min_dpi=0)
+        self.assertEqual(check_source_resolution("001.png", 896, 1216, config), [])
 
     def test_prompt_coverage_no_prompts_dir(self):
         self.assertEqual(check_prompt_coverage(Path("/nonexistent/prompts"), 10), [])

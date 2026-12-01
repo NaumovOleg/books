@@ -42,9 +42,10 @@ cover_bleed_in: 0.125
 cover_back: ""        # нет задней обложки — делаем белую
 cover_spine_in: 0.0   # 0 = посчитать из kdp.paper_type и числа страниц
 
-# Recraft's 896x1216 images are soft when printed at 8.5x11. Snap the
-# black-and-white line edges to pure black/white before scaling so they
-# print crisp instead of blurry (does not add real detail, removes blur).
+# Generation uses the cheap Recraft combo from .env: 1K (896x1216) followed
+# by Recraft's crisp upscale to ~3018x4096 (~377 DPI on the printable area).
+# Snap the black-and-white line edges to pure black/white before scaling so
+# they print crisp instead of blurry (removes blur, does not add new detail).
 line_art:
   enhance: true
   threshold: 170
@@ -66,9 +67,8 @@ cover: "cover.png"
 # Image generation: provider is chosen here, not via a CLI flag.
 generate:
   provider: recraft
-  model: recraftv4_1
-  size: "3:4"
-  style_id: ""
+  # model/size/style/upscale are in .env (RECRAFT_MODEL, RECRAFT_IMAGE_SIZE,
+  # RECRAFT_STYLE_ID, RECRAFT_UPSCALE) — not in book.yaml.
 
 # The cover artwork is generated without words; the title is drawn on top
 # deterministically at build time so the spelling is always correct.

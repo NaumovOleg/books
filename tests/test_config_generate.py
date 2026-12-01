@@ -28,18 +28,13 @@ class TestGenerateConfig(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             config = load_config(write_config(tmp))
             self.assertEqual(config.generator_provider, "recraft")
-            self.assertEqual(config.generate["model"], "")
+            self.assertEqual(config.generate, {"provider": "recraft"})
 
     def test_provider_read_from_book_yaml(self):
         with tempfile.TemporaryDirectory() as tmp:
-            book_dir = write_config(
-                tmp,
-                "\ngenerate:\n  provider: firefly\n  model: recraftv4_1_pro\n  size: '3:4'\n",
-            )
+            book_dir = write_config(tmp, "\ngenerate:\n  provider: firefly\n")
             config = load_config(book_dir)
             self.assertEqual(config.generator_provider, "firefly")
-            self.assertEqual(config.generate["model"], "recraftv4_1_pro")
-            self.assertEqual(config.generate["size"], "3:4")
 
     def test_invalid_provider_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -52,6 +47,29 @@ class TestGenerateConfig(unittest.TestCase):
             config = load_config(write_config(tmp))
             self.assertEqual(config.safe_margin_in, 0.25)
             self.assertEqual(config.cover_bleed_in, 0.125)
+
+    def test_source_resolution_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = load_config(write_config(tmp))
+            self.assertEqual(config.source_min_dpi, 200)
+            self.assertEqual(config.source_resolution_action, "warning")
+
+    def test_source_resolution_override_and_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = write_config(
+                tmp, "\nsource_resolution:\n  min_dpi: 300\n  action: fail\n"
+            )
+            config = load_config(book_dir)
+            self.assertEqual(config.source_min_dpi, 300)
+            self.assertEqual(config.source_resolution_action, "fail")
+
+            book_dir = write_config(tmp, "\nsource_resolution:\n  min_dpi: -1\n")
+            with self.assertRaises(ValueError):
+                load_config(book_dir)
+
+            book_dir = write_config(tmp, "\nsource_resolution:\n  action: crash\n")
+            with self.assertRaises(ValueError):
+                load_config(book_dir)
 
     def test_spine_width_from_paper_type(self):
         with tempfile.TemporaryDirectory() as tmp:

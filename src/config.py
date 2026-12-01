@@ -51,15 +51,18 @@ DEFAULTS = {
         "antialias_blur": 0.0,
     },
     "blank_page": {"action": "warning", "min_nonwhite_fraction": 0.001},
+    # Minimum effective resolution of a source image on the printable area
+    # (trim size minus safe margins). 200 DPI is a realistic floor for 2K
+    # generator output; KDP recommends 300 DPI, but that needs >3150 px on the
+    # long side, which Recraft's 2K models do not emit.
+    "source_resolution": {"min_dpi": 200, "action": "warning"},
     "output": {"pdf": True, "zip": True},
     "cover": "",
     # Which optional image generator `kdp.py generate` / `kdp.py regenerate`
     # uses. This is the single source of truth — no --recraft/--firefly flag.
+    # Recraft quality knobs (model/size/style/upscale) live in .env, not here.
     "generate": {
         "provider": "recraft",  # recraft | firefly
-        "model": "",            # Recraft model override, "" = library default
-        "size": "",             # Recraft aspect ratio override, "" = derive from trim_size
-        "style_id": "",         # Recraft custom style id, "" = none
     },
     # Text drawn onto output/cover.png at build time. Image generators are
     # unreliable at spelling, so the title is added programmatically instead.
@@ -213,6 +216,16 @@ blank_page:
   action: warning
   min_nonwhite_fraction: 0.001
 
+# Minimum effective resolution of each source image on the printable area
+# (trim size minus safe_margin_in). Below this, build/validate report a
+# resolution issue so low-res AI pages can't silently ship in a printed book.
+# 200 DPI is achievable with Recraft's 2K Pro model; KDP's 300 DPI ideal needs
+# a source taller than Recraft emits, so keep this realistic unless you use a
+# higher-resolution generator.
+source_resolution:
+  min_dpi: 200
+  action: warning   # warning | fail
+
 # Which deliverables to produce in output/.
 output:
   pdf: true   # output/interior.pdf — required for KDP upload
@@ -238,15 +251,12 @@ cover_style: "{cover_style}"
 # regenerate`. Set it here — there is no --recraft/--firefly flag.
 #   recraft — needs RECRAFT_API_TOKEN in .env
 #   firefly — needs FIREFLY_CLIENT_ID / FIREFLY_CLIENT_SECRET in .env
-# The three optional fields below are Recraft-only; leave them blank to use
-# the defaults (recraftv4_1, an aspect ratio derived from trim_size, no
-# custom style). They are also used by `regenerate` so a fixed page looks
-# like the rest of the book.
+# Recraft's model/size/style/upscale are configured in .env (see .env.example),
+# not here: the default cheap combo is 1K generation + crisp upscale (~$0.039
+# per page), which reaches ~377 DPI on an 8.5x11 print area. Pro 2K is ~6x
+# pricier and available via RECRAFT_MODEL=recraftv4_1_pro.
 generate:
   provider: recraft
-  model: ""
-  size: ""
-  style_id: ""
 
 # Text drawn onto output/cover.png at build time. Image models can't be
 # trusted to spell the title correctly, so the cover image is generated
@@ -374,6 +384,7 @@ SUPPORTED_IMAGE_FIT = {"contain"}
 SUPPORTED_PROVIDERS = {"recraft", "firefly"}
 SUPPORTED_COVER_TEXT_POSITIONS = {"top", "bottom"}
 SUPPORTED_UPSCALE_FILTERS = {"lanczos", "bicubic", "nearest"}
+SUPPORTED_SOURCE_RESOLUTION_ACTIONS = {"warning", "fail"}
 
 
 def _merge(defaults: dict, override: dict) -> dict:
@@ -401,6 +412,8 @@ class BookConfig:
     blank_page_min_nonwhite_fraction: float
     output_pdf: bool
     output_zip: bool
+    source_min_dpi: float = 200
+    source_resolution_action: str = "warning"
     safe_margin_in: float = 0.25
     cover_bleed_in: float = 0.125
     cover_spine_in: float = 0.0
@@ -517,6 +530,17 @@ def load_config(book_dir: Path) -> BookConfig:
     cover_bleed_in = _pixels_in(cfg.get("cover_bleed_in"), "cover_bleed_in")
     cover_spine_in = _pixels_in(cfg.get("cover_spine_in"), "cover_spine_in")
 
+    source_res = cfg["source_resolution"]
+    source_min_dpi = _pixels_in(source_res.get("min_dpi"), "source_resolution.min_dpi")
+    source_action = str(source_res.get("action") or "warning").strip().lower()
+    if source_action not in SUPPORTED_SOURCE_RESOLUTION_ACTIONS:
+        raise ValueError(
+            f"Unsupported source_resolution.action '{source_res.get('action')}'. "
+            f"Supported: {sorted(SUPPORTED_SOURCE_RESOLUTION_ACTIONS)}"
+        )
+    source_res["min_dpi"] = source_min_dpi
+    source_res["action"] = source_action
+
     paper_type = str(cfg["kdp"].get("paper_type") or "white").strip().lower()
     if paper_type not in {"white", "cream", "color"}:
         raise ValueError(
@@ -549,6 +573,8 @@ def load_config(book_dir: Path) -> BookConfig:
         ),
         output_pdf=bool(cfg["output"]["pdf"]),
         output_zip=bool(cfg["output"]["zip"]),
+        source_min_dpi=source_min_dpi,
+        source_resolution_action=source_action,
         safe_margin_in=safe_margin_in,
         cover_bleed_in=cover_bleed_in,
         cover_spine_in=cover_spine_in,

@@ -1,16 +1,22 @@
+import json
 import os
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from src.recraft import (
     DEFAULT_MODEL,
     build_payload,
     choose_size,
     extract_image_url,
+    extract_upscale_url,
     require_token,
     resolve_model,
     resolve_size,
     resolve_style_id,
+    resolve_upscale,
+    settings_from_config,
+    upscale_image_url,
 )
 
 
@@ -54,6 +60,10 @@ class TestRecraft(unittest.TestCase):
     def test_choose_size_rounds_unsupported_configured_ratio(self):
         self.assertEqual(choose_size(8.5, 11, "8.5:11 portrait"), "3:4")
 
+    def test_default_model_is_cheap_1k_with_crisp_upscale(self):
+        # Print quality comes from RECRAFT_UPSCALE=crisp, not the pricey Pro model.
+        self.assertEqual(DEFAULT_MODEL, "recraftv4_1")
+
     @patch.dict(os.environ, {}, clear=True)
     def test_resolve_model_defaults(self):
         self.assertEqual(resolve_model(), DEFAULT_MODEL)
@@ -82,6 +92,79 @@ class TestRecraft(unittest.TestCase):
     @patch.dict(os.environ, {"RECRAFT_IMAGE_SIZE": "16:9"}, clear=True)
     def test_resolve_size_cli_wins(self):
         self.assertEqual(resolve_size(8.5, 11, explicit="2:3"), "2:3")
+
+    def test_extract_upscale_url(self):
+        response = {"image": {"url": "https://example.com/big.png"}}
+        self.assertEqual(extract_upscale_url(response), "https://example.com/big.png")
+
+    def test_extract_upscale_url_raises_when_missing(self):
+        with self.assertRaises(ValueError):
+            extract_upscale_url({"data": []})
+
+    def test_upscale_image_url_posts_to_crisp_endpoint(self):
+        response = MagicMock()
+        response.read.return_value = json.dumps(
+            {"image": {"url": "https://example.com/big.png"}}
+        ).encode()
+        context = MagicMock()
+        context.__enter__.return_value = response
+
+        with patch("src.recraft.urllib.request.urlopen", return_value=context) as mock_open:
+            url, did_upscale = upscale_image_url(
+                "001", "https://example.com/small.png", {"Authorization": "Bearer x"}
+            )
+
+        self.assertTrue(did_upscale)
+        self.assertEqual(url, "https://example.com/big.png")
+        request = mock_open.call_args.args[0]
+        self.assertEqual(request.full_url, "https://external.api.recraft.ai/v1/images/crispUpscale")
+        self.assertIn(b"https://example.com/small.png", request.data)
+
+    @patch.dict(os.environ, {}, clear=True)
+    def test_resolve_upscale_defaults_to_crisp(self):
+        self.assertEqual(resolve_upscale(), "crisp")
+        self.assertEqual(resolve_upscale("none"), "none")
+
+    @patch.dict(os.environ, {"RECRAFT_UPSCALE": "none"}, clear=True)
+    def test_resolve_upscale_reads_env(self):
+        self.assertEqual(resolve_upscale(), "none")
+
+    @patch.dict(os.environ, {"RECRAFT_UPSCALE": "creative"}, clear=True)
+    def test_resolve_upscale_rejects_unknown(self):
+        with self.assertRaises(SystemExit):
+            resolve_upscale()
+
+    @patch.dict(
+        os.environ,
+        {
+            "RECRAFT_MODEL": "recraftv4_1_flash_v2",
+            "RECRAFT_IMAGE_SIZE": "1:1",
+            "RECRAFT_UPSCALE": "none",
+        },
+        clear=True,
+    )
+    def test_settings_from_config_reads_env_not_book_yaml(self):
+        config = SimpleNamespace(
+            generate={
+                "provider": "recraft",
+                "model": "recraftv4_1_pro",  # stale value in book.yaml is ignored
+                "size": "9:16",
+                "style_id": "ignored",
+            },
+            consistency={},
+            width_in=8.5,
+            height_in=11,
+        )
+        settings = settings_from_config(config)
+        self.assertEqual(
+            settings,
+            {
+                "model": "recraftv4_1_flash_v2",
+                "size": "1:1",
+                "style_id": None,
+                "upscale": "none",
+            },
+        )
 
     @patch.dict(os.environ, {"RECRAFT_API_TOKEN": "canonical"}, clear=True)
     def test_require_token_prefers_canonical_name(self):

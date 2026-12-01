@@ -15,7 +15,8 @@ AI coding tool, no MCP server, and no AI API calls in the production path.
 ```
 kdp.py            CLI entry point: build / validate / status / clean / prompts / metadata /
                    generate / regenerate (Recraft or Firefly, provider from book.yaml)
-src/config.py      book.yaml loading + defaults (all tunables live here)
+src/config.py      book.yaml loading + defaults (book tunables live here;
+                   Recraft model/size/style/upscale live in .env)
 src/cover.py       deterministic title text overlay on output/cover.png
 src/images.py      file discovery, natural sort, safe decode, hashing
 src/processing.py  per-image transform: flatten transparency, grayscale,
