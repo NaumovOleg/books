@@ -102,6 +102,19 @@ class TestProcessImage(unittest.TestCase):
         self.assertEqual(set(sharp_row), {0, 255})
         self.assertGreater(len(set(smooth_row)), 2)
 
+    def test_safe_margin_keeps_artwork_away_from_trim_edge(self):
+        config = make_config(safe_margin_in=0.25)
+        src = Image.new("RGB", (100, 100), (0, 0, 0))
+        result = process_image(src, config)
+        black = result.image.convert("L").point(lambda p: 255 if p < 250 else 0)
+        bbox = black.getbbox()
+        self.assertIsNotNone(bbox)
+        margin_px = round(0.25 * config.dpi)
+        self.assertGreaterEqual(bbox[0], margin_px)
+        self.assertGreaterEqual(bbox[1], margin_px)
+        self.assertLessEqual(bbox[2], config.width_px - margin_px)
+        self.assertLessEqual(bbox[3], config.height_px - margin_px)
+
     def test_blank_page_detected(self):
         config = make_config()
         src = Image.new("RGB", (500, 500), (255, 255, 255))

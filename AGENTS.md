@@ -139,8 +139,10 @@ operations" for the user-facing version of this.
 
 - User's source images: `books/<name>/input/`
 - Generated intermediate pages: `books/<name>/work/pages/`
-- Final deliverables: `books/<name>/output/interior.pdf`,
-  `output/interior.zip`, `output/manifest.json`
+- Final deliverables: `books/<name>/output/interior.pdf` (trim size, safe
+  margins), `output/cover.pdf` (KDP wrap: back + spine + front + bleed),
+  `output/cover_front.pdf` (front only), `output/cover.png`,
+  `output/interior.zip` (manuscript + wrap cover), `output/manifest.json`
 - QA reports: `books/<name>/qa/report.json`, `qa/report.html`
 
 ## Running a build

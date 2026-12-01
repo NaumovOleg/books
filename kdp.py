@@ -16,7 +16,7 @@ import zipfile
 from dataclasses import replace
 from pathlib import Path
 
-from PIL import Image
+from PIL import Image, ImageStat
 
 from src import config as cfgmod
 from src import cover as covermod
@@ -80,14 +80,25 @@ def cmd_build(args: argparse.Namespace) -> int:
     source_paths = imgmod.discover_images(input_dir)
 
     cover_path = None
-    if config.cover_filename:
-        matches = [p for p in source_paths if p.name == config.cover_filename]
+    cover_back_path = None
+    excluded_covers: set[Path] = set()
+    for name, target in (
+        (config.cover_filename, "cover"),
+        (config.cover_back_filename, "cover_back"),
+    ):
+        if not name:
+            continue
+        matches = [p for p in source_paths if p.name == name]
         if not matches:
             print("BUILD FAILED\n")
-            print(f"Configured cover image not found in {input_dir}:\n{config.cover_filename}")
+            print(f"Configured {target} image not found in {input_dir}:\n{name}")
             return 1
-        cover_path = matches[0]
-        source_paths = [p for p in source_paths if p != cover_path]
+        excluded_covers.add(matches[0])
+        if target == "cover":
+            cover_path = matches[0]
+        else:
+            cover_back_path = matches[0]
+    source_paths = [p for p in source_paths if p not in excluded_covers]
 
     pages_found = len(source_paths)
 
@@ -97,6 +108,7 @@ def cmd_build(args: argparse.Namespace) -> int:
         print(f"Supported formats: {', '.join(sorted(imgmod.SUPPORTED_EXTENSIONS))}")
         return 1
 
+    issues: list[valmod.Issue] = []
     cover_info = None
     if cover_path is not None:
         try:
@@ -119,11 +131,100 @@ def cmd_build(args: argparse.Namespace) -> int:
             "file_hash": loaded_cover.file_hash,
         }
 
+    cover_pdf_path = output_dir / "cover.pdf"
+    cover_front_pdf_path = output_dir / "cover_front.pdf"
+    if config.output_pdf and cover_info is not None:
+        # KDP wants one wraparound cover PDF: back + spine + front, with bleed
+        # on the outside edges only. Build that from the titled cover; the back
+        # is plain white unless cover_back names an image in input/.
+        bleed_px = round(float(config.cover_bleed_in) * config.dpi)
+        bleed_w = config.width_px + 2 * bleed_px
+        bleed_h = config.height_px + 2 * bleed_px
+
+        def _fit_to_bleed(source: Image.Image) -> Image.Image:
+            scale = max(bleed_w / source.width, bleed_h / source.height)
+            resized_w = max(1, round(source.width * scale))
+            resized_h = max(1, round(source.height * scale))
+            scaled = source.resize((resized_w, resized_h), Image.LANCZOS)
+            left = (resized_w - bleed_w) // 2
+            top = (resized_h - bleed_h) // 2
+            return scaled.crop((left, top, left + bleed_w, top + bleed_h))
+
+        with Image.open(cover_out_path) as fh:
+            titled = fh.convert("RGB")
+        front_bleed = _fit_to_bleed(titled)
+        front_bleed_path = work_dir / "cover_bleed.png"
+        front_bleed.save(front_bleed_path, format="PNG", dpi=(config.dpi, config.dpi))
+
+        # Reference only: the front cover on its own, still full-bleed.
+        front_w_in = config.width_in + 2 * config.cover_bleed_in
+        front_h_in = config.height_in + 2 * config.cover_bleed_in
+        pdfmod.build_cover_pdf(front_bleed_path, cover_front_pdf_path, front_w_in, front_h_in)
+
+        if cover_back_path is not None:
+            try:
+                loaded_back = imgmod.safe_open(cover_back_path)
+            except imgmod.ImageDecodeError as e:
+                print("BUILD FAILED\n")
+                print(f"Invalid back cover image:\n{e.path.name}\n")
+                print(f"Reason:\n{e.reason}")
+                return 1
+            back_trim = procmod.process_image(
+                loaded_back.image, replace(config, color_mode="rgb")
+            ).image
+            loaded_back.image.close()
+            back_bleed = _fit_to_bleed(back_trim)
+        else:
+            back_bleed = Image.new("RGB", (bleed_w, bleed_h), (255, 255, 255))
+
+        spine_in = float(config.spine_width_in)
+        spine_px = round(spine_in * config.dpi)
+        wrap_w = 2 * bleed_w + spine_px
+        wrap = Image.new("RGB", (wrap_w, bleed_h), (255, 255, 255))
+        wrap.paste(back_bleed, (0, 0))
+        wrap.paste(front_bleed, (bleed_w + spine_px, 0))
+        # Give the narrow spine a calm colour sampled from the front edge.
+        sample = front_bleed.crop(
+            (
+                bleed_px,
+                bleed_px,
+                bleed_px + max(1, min(40, bleed_w // 10)),
+                bleed_h - bleed_px,
+            )
+        )
+        spine_rgb = tuple(int(v) for v in ImageStat.Stat(sample).mean)
+        for x in range(bleed_w, bleed_w + spine_px):
+            for y in range(bleed_h):
+                wrap.putpixel((x, y), spine_rgb)
+        wrap_path = work_dir / "cover_wrap.png"
+        wrap.save(wrap_path, format="PNG", dpi=(config.dpi, config.dpi))
+
+        cover_w_in = 2 * config.width_in + spine_in + 2 * config.cover_bleed_in
+        cover_h_in = config.height_in + 2 * config.cover_bleed_in
+        pdfmod.build_cover_pdf(wrap_path, cover_pdf_path, cover_w_in, cover_h_in)
+        cover_check = pdfmod.validate_pdf(cover_pdf_path, 1, cover_w_in, cover_h_in)
+        if not (
+            cover_check.exists
+            and cover_check.opens
+            and cover_check.page_count_matches
+            and cover_check.all_pages_match_size
+        ):
+            issues.append(
+                valmod.Issue(
+                    "ERROR",
+                    "cover_pdf_invalid",
+                    f"Cover PDF failed validation: {cover_check.error or 'unexpected page size/count'}",
+                )
+            )
+        cover_info["output_pdf"] = "cover.pdf"
+        cover_info["output_front_pdf"] = "cover_front.pdf"
+        cover_info["pdf_size_in"] = [round(cover_w_in, 3), round(cover_h_in, 3)]
+        cover_info["spine_in"] = round(spine_in, 3)
+
     digits = _page_digits(pages_found)
     manifest_entries: list[manifestmod.PageEntry] = []
     content_hashes: list[tuple[str, str]] = []
     page_work_paths: list[Path] = []
-    issues: list[valmod.Issue] = []
 
     for i, src_path in enumerate(source_paths, start=1):
         try:
@@ -182,10 +283,16 @@ def cmd_build(args: argparse.Namespace) -> int:
         issues += valmod.check_pdf(pdf_result)
         pdf_pages = pdf_result.page_count
 
-    if config.output_zip and pdf_path.exists():
+    zip_entries: list[tuple[Path, str]] = []
+    if pdf_path.exists():
+        zip_entries.append((pdf_path, "interior.pdf"))
+    if cover_pdf_path.exists():
+        zip_entries.append((cover_pdf_path, "cover.pdf"))
+    if config.output_zip and zip_entries:
         zip_path = output_dir / "interior.zip"
         with zipfile.ZipFile(zip_path, "w", zipfile.ZIP_DEFLATED) as zf:
-            zf.write(pdf_path, arcname="interior.pdf")
+            for path, arcname in zip_entries:
+                zf.write(path, arcname=arcname)
 
     status = valmod.overall_status(issues)
 
@@ -225,6 +332,9 @@ def cmd_build(args: argparse.Namespace) -> int:
     print(f"{banner}\n")
     if cover_info is not None:
         print(f"Cover: {cover_info['source']} -> {cover_out_path} (excluded from interior)")
+        if cover_pdf_path.exists() and cover_info.get("pdf_size_in"):
+            w, h = cover_info["pdf_size_in"]
+            print(f"Cover PDF: {cover_pdf_path} ({w:g} x {h:g} in, wrap)")
     print(f"Pages found: {pages_found}")
     print(f"Pages processed: {pages_processed}")
     print(f"Pages failed: {pages_failed}")
@@ -247,8 +357,8 @@ def cmd_validate(args: argparse.Namespace) -> int:
     output_dir = book_dir / "output"
 
     source_paths = imgmod.discover_images(input_dir)
-    if config.cover_filename:
-        source_paths = [p for p in source_paths if p.name != config.cover_filename]
+    excluded = {name for name in (config.cover_filename, config.cover_back_filename) if name}
+    source_paths = [p for p in source_paths if p.name not in excluded]
     issues: list[valmod.Issue] = []
     content_hashes = []
 
@@ -274,9 +384,40 @@ def cmd_validate(args: argparse.Namespace) -> int:
     else:
         issues.append(valmod.Issue("WARNING", "pdf_missing", "No output/interior.pdf yet — run build"))
 
+    if config.cover_filename:
+        cover_pdf_path = output_dir / "cover.pdf"
+        cover_w = 2 * config.width_in + config.spine_width_in + 2 * config.cover_bleed_in
+        cover_h = config.height_in + 2 * config.cover_bleed_in
+        if cover_pdf_path.exists():
+            cover_result = pdfmod.validate_pdf(cover_pdf_path, 1, cover_w, cover_h)
+            if not (
+                cover_result.exists
+                and cover_result.opens
+                and cover_result.page_count_matches
+                and cover_result.all_pages_match_size
+            ):
+                issues.append(
+                    valmod.Issue(
+                        "ERROR",
+                        "cover_pdf_invalid",
+                        f"output/cover.pdf failed validation "
+                        f"({cover_result.error or 'unexpected page size/count'})",
+                    )
+                )
+        else:
+            issues.append(
+                valmod.Issue(
+                    "WARNING",
+                    "cover_pdf_missing",
+                    "No output/cover.pdf yet — run build",
+                )
+            )
+
     status = valmod.overall_status(issues)
     print(f"VALIDATION: {status}\n")
     print(f"Source images: {len(source_paths)}")
+    if config.cover_filename:
+        print(f"Cover PDF: {'present' if (output_dir / 'cover.pdf').exists() else 'not built'}")
     for i in issues:
         print(f"  [{i.level}] {i.code}: {i.message}")
     if not issues:
@@ -292,9 +433,8 @@ def cmd_status(args: argparse.Namespace) -> int:
     qa_dir = book_dir / "qa"
 
     all_inputs = imgmod.discover_images(input_dir)
-    n_interior = len(
-        [p for p in all_inputs if not config.cover_filename or p.name != config.cover_filename]
-    )
+    excluded = {name for name in (config.cover_filename, config.cover_back_filename) if name}
+    n_interior = len([p for p in all_inputs if p.name not in excluded])
     print(f"Book: {config.title}")
     print(f"Path: {book_dir}")
     print(f"Trim size: {config.trim_label} in @ {config.dpi} DPI "
@@ -306,6 +446,9 @@ def cmd_status(args: argparse.Namespace) -> int:
 
     pdf_path = output_dir / "interior.pdf"
     print(f"Output PDF: {'present' if pdf_path.exists() else 'not built'}")
+    if config.cover_filename:
+        cover_pdf_path = output_dir / "cover.pdf"
+        print(f"Cover PDF: {'present' if cover_pdf_path.exists() else 'not built'}")
 
     report_path = qa_dir / "report.json"
     if report_path.exists():

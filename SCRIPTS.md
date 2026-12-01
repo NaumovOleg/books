@@ -12,7 +12,7 @@
 | `prompts <book_dir>` | Создаёт заготовки промптов `prompts/001.md … NNN.md` и `cover.md` из `book.yaml` | `--force` перезаписывает промпты и удаляет пронумерованные файлы сверх нового `page_count` (по умолчанию — нет). При первом запуске создаёт `book.yaml` и папки `input/work/output/qa` |
 | `generate <book_dir>` | Отправляет промпты выбранному провайдеру и скачивает картинки в `input/` | `--dry-run`, `--limit N`, `--start N` (продолжить со страницы N), `--delay S`, `--include-cover` / `--no-include-cover`. Провайдер и модель — **только из `book.yaml`** (`generate.provider`), флагов нет |
 | `regenerate <book_dir> <страница...>` | Перегенерирует конкретные картинки из их промптов, перезаписывая `input/` | `--dry-run`. `25` найдёт `025.md`, `cover` — `cover.md`. Настройки те же, что у `generate` |
-| `build <book_dir>` | Полный пайплайн: `input/` → `output/interior.pdf`, `interior.zip`, `manifest.json`, `cover.png`, `qa/` | Перед сборкой удаляет `work/`, `output/`, `qa/`. `input/` не трогает. Код 0 = PASS/WARNING, 1 = FAILED |
+| `build <book_dir>` | Полный пайплайн: `input/` → `output/interior.pdf`, `cover.pdf` (разворот для KDP), `cover_front.pdf`, `cover.png`, `interior.zip`, `manifest.json`, `qa/` | Перед сборкой удаляет `work/`, `output/`, `qa/`. `input/` не трогает. Код 0 = PASS/WARNING, 1 = FAILED |
 | `validate <book_dir>` | Проверяет исходники и уже собранный PDF, ничего не пересобирает | Только чтение; нужен существующий `book.yaml` |
 | `status <book_dir>` | Показывает конфиг, количество страниц и последний статус QA | Только чтение; удобно вызывать до/после каждого шага |
 | `metadata <book_dir>` | Пишет `books/<name>/metadata.md` — шпаргалку для формы KDP | `--force` перезаписывает существующий файл. Запускать после чистой сборки |
@@ -50,12 +50,17 @@ python kdp.py prompts books/my-book
 - `page_count.min` и `page_count.max` — оба равны точному числу страниц, например `40`;
 - `cover: "cover.png"` — если нужна отдельная цветная обложка;
 - `generate.provider: recraft` (или `firefly`), модель/размер;
+- `safe_margin_in: 0.25` и `cover_bleed_in: 0.125` — KDP-безопасные отступы
+  внутри и вылет обложки;
+- `cover_back` — файл задней обложки в `input/` (пусто = белая), `cover_spine_in`
+  (0 = авто) и `kdp.paper_type: white|cream|color` для ширины корешка;
 - `cover_text` — название, которое будет нарисовано на обложке (`author: false`
   убирает имя автора с обложки);
 - `line_art` — опционально: `enhance: true` делает линии чётче, если исходники
-  низкого разрешения. `antialias_blur: 0.8` сглаживает ступеньки после порога,
-  чтобы линии не выглядели пиксельными (0 = без сглаживания, 1.0 и выше —
-  мягче). Деталь не добавляется — убирается только размытие генератора.
+  низкого разрешения. `antialias_blur: 1.0` сглаживает ступеньки после порога,
+  чтобы линии не выглядели пиксельными (0 = без сглаживания, больше — мягче).
+  `unsharp_percent` лучше держать невысоким (60), иначе ступеньки возвращаются.
+  Деталь не добавляется — убирается только размытие генератора.
 
 После изменения числа страниц заново создайте промпты:
 
@@ -124,8 +129,13 @@ python kdp.py build books/my-book
 ```
 
 Сборка читает `input/`, заново создаёт `work/`, `output/`, `qa/` и выдаёт
-`output/interior.pdf`, `output/interior.zip`, `output/manifest.json`,
-`output/cover.png` (с надписью из `cover_text`).
+`output/interior.pdf`, `output/cover.pdf`, `output/interior.zip` (оба PDF),
+`output/manifest.json`, `output/cover.png` (с надписью из `cover_text`) и
+`output/cover_front.pdf` (только передняя сторона, для просмотра).
+Внутренние страницы держатся на расстоянии `safe_margin_in` (0.25 in) от
+обреза. `cover.pdf` — полноценный разворот KDP: задняя сторона + корешок +
+передняя, с вылетом 0.125 in по внешним краям. Для 40 страниц на белой бумаге
+это размер **17.34×11.25 in** — именно то, что ждёт проверка KDP.
 
 - код `0` — PDF готов (PASS или WARNING);
 - код `1` — FAILED, годного файла нет.
@@ -158,8 +168,12 @@ python kdp.py metadata books/my-book --force
 
 ### Шаг 9. Загрузка
 
-Загрузите `output/interior.pdf` как manuscript и `output/cover.png` как
-обложку на kdp.amazon.com.
+Загрузите `output/interior.pdf` как manuscript и `output/cover.pdf` как обложку
+на kdp.amazon.com — загружайте именно `cover.pdf`, не `cover.png` и не
+`cover_front.pdf`. Это готовый разворот: передняя сторона + корешок + задняя
+сторона. Без `cover_back` задняя сторона белая — это нормально для зоны штрихкода.
+Если есть своя задняя обложка — положите файл в `input/` и укажите `cover_back`
+в `book.yaml`. Ширина корешка считается из `kdp.paper_type` и числа страниц.
 
 ### Полная пересборка
 
@@ -180,9 +194,11 @@ books/my-book/
 ├── input/             исходные картинки (пишут только generate / regenerate)
 ├── work/pages/        промежуточные страницы (пересоздаются при build)
 ├── output/
-│   ├── interior.pdf   ← загружать в KDP
-│   ├── interior.zip
-│   ├── cover.png      ← обложка с надписью
+│   ├── interior.pdf   ← manuscript для KDP
+│   ├── cover.pdf      ← разворот KDP (17.34×11.25 для 40 стр.)
+│   ├── cover_front.pdf ← только перед, для просмотра
+│   ├── cover.png      ← та же обложка с надписью
+│   ├── interior.zip   ← оба PDF внутри
 │   └── manifest.json
 └── qa/
     ├── report.json

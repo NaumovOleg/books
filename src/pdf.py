@@ -34,6 +34,21 @@ def build_pdf(page_paths: list[Path], out_path: Path, dpi: int) -> None:
     _strip_timestamps(out_path)
 
 
+def build_cover_pdf(
+    image_path: Path, out_path: Path, width_in: float, height_in: float
+) -> None:
+    """One-page PDF with an *exact* physical size, independent of pixel
+    rounding. Used for the full-bleed cover: 8.75 x 11.25 in = 630 x 810 pt."""
+    doc = fitz.open()
+    page = doc.new_page(
+        width=width_in * POINTS_PER_INCH, height=height_in * POINTS_PER_INCH
+    )
+    page.insert_image(page.rect, filename=str(image_path), keep_proportion=False)
+    doc.save(out_path)
+    doc.close()
+    _strip_timestamps(out_path)
+
+
 def _strip_timestamps(pdf_path: Path) -> None:
     """Pillow embeds the current wall-clock time as CreationDate/ModDate,
     which makes an otherwise-identical rebuild produce a byte-different PDF.
@@ -41,6 +56,11 @@ def _strip_timestamps(pdf_path: Path) -> None:
     fixed = "D:20000101000000Z"
     doc = fitz.open(pdf_path)
     doc.set_metadata({**doc.metadata, "creationDate": fixed, "modDate": fixed})
+    # MuPDF puts a fresh random /ID in the trailer even with no_new_id=1.
+    # Pin it so a cover PDF built from identical pixels is byte-identical too.
+    doc.xref_set_key(
+        -1, "ID", "[<00000000000000000000000000000000><00000000000000000000000000000000>]"
+    )
     tmp_path = pdf_path.with_suffix(".tmp.pdf")
     doc.save(tmp_path, garbage=4, deflate=True, no_new_id=True, reproducible=True)
     doc.close()

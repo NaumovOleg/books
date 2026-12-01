@@ -68,14 +68,21 @@ def process_image(img: Image.Image, config: BookConfig) -> ProcessedPage:
     # upscale beyond native resolution unless the source is smaller than the
     # page (then we scale up and warn, since print quality will suffer).
     src_w, src_h = artwork.size
-    scale = min(canvas_w / src_w, canvas_h / src_h)
+    # Artwork is contained inside a smaller "safe" rectangle. The final page
+    # canvas is unchanged; the white border keeps content away from the trim
+    # edge so a printer's cut can't eat into the illustration (KDP: 0.25 in).
+    margin_px = round(float(getattr(config, "safe_margin_in", 0.0)) * config.dpi)
+    usable_w = max(1, canvas_w - 2 * margin_px)
+    usable_h = max(1, canvas_h - 2 * margin_px)
+    scale = min(usable_w / src_w, usable_h / src_h)
     new_w = max(1, round(src_w * scale))
     new_h = max(1, round(src_h * scale))
 
     if scale > 1.0:
         warnings.append(
-            f"Source image ({src_w}x{src_h}) is smaller than the page canvas "
-            f"and was upscaled {scale:.2f}x; print quality may be reduced."
+            f"Source image ({src_w}x{src_h}) is smaller than the page's "
+            f"printable area and was upscaled {scale:.2f}x; print quality "
+            f"may be reduced."
         )
 
     if enhance:

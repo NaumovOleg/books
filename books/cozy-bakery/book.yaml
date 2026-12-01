@@ -35,6 +35,13 @@ background: white
 color_mode: grayscale
 image_fit: contain
 
+# KDP print-safe defaults: interior art stays 0.25in inside the trim;
+# the cover PDF is built at 8.5x11 + 0.125in bleed on each side.
+safe_margin_in: 0.25
+cover_bleed_in: 0.125
+cover_back: ""        # нет задней обложки — делаем белую
+cover_spine_in: 0.0   # 0 = посчитать из kdp.paper_type и числа страниц
+
 # Recraft's 896x1216 images are soft when printed at 8.5x11. Snap the
 # black-and-white line edges to pure black/white before scaling so they
 # print crisp instead of blurry (does not add real detail, removes blur).
@@ -79,6 +86,7 @@ cover_text:
 
 kdp:
   language: english
+  paper_type: white   # 40 pages × 0.002252 in = 0.09 in spine → cover 17.34×11.25
 
   subtitle: "Bold & Easy Relaxing Scenes of Cakes, Bread, Coffee, and Sweet Treats for Adults and Teens"
 

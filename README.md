@@ -118,9 +118,14 @@ python kdp.py build books/my-book
 ```
 
 Reads `input/`, writes `work/`, `output/` and `qa/` from scratch, and produces
-`output/interior.pdf`, `output/interior.zip`, `output/manifest.json` and the
-cover with its title. **Exit code 0** = PDF produced (PASS or WARNING);
-**1** = FAILED, no usable result.
+`output/interior.pdf`, `output/cover.pdf`, `output/cover_front.pdf`,
+`output/cover.png`, `output/interior.zip` (manuscript + cover) and
+`output/manifest.json`. Interior pages are kept `safe_margin_in` (0.25 in by
+default) away from the trim. `cover.pdf` is a **wraparound** paperback cover:
+back + spine + front, with 0.125 in bleed on the outside edges — for an
+8.5×11 in / 40-page book on white paper that is **17.34×11.25 in**, which is
+exactly the size KDP's cover checker expects. **Exit code 0** = PDFs produced
+(PASS or WARNING); **1** = FAILED, no usable result.
 
 ### Step 7 — Check the result
 
@@ -147,7 +152,13 @@ build. To have an agent write the actual description/keywords, use
 ### Step 9 — Upload
 
 Upload `books/my-book/output/interior.pdf` as the manuscript and
-`books/my-book/output/cover.png` as the cover on kdp.amazon.com.
+`books/my-book/output/cover.pdf` as the cover on kdp.amazon.com — upload
+`cover.pdf`, **not** `cover.png` and not `cover_front.pdf`. The cover is a
+complete wrap: front artwork + computed spine + back. With no `cover_back`
+image configured the back is plain white, which is fine for KDP's barcode
+area. If you add a back-cover image to `input/` and set `cover_back` in
+`book.yaml`, the wrap will use it instead. The spine width comes from
+`kdp.paper_type` and the final page count (white paper: 0.002252 in/page).
 
 ### Cleanup and full rebuild
 
@@ -198,8 +209,11 @@ books/my-book/
 ├── input/            (source images — build never modifies them)
 ├── work/pages/       (intermediate per-page PNGs)
 ├── output/
-│   ├── interior.pdf  ← upload this to KDP
-│   ├── interior.zip
+│   ├── interior.pdf  ← manuscript for KDP
+│   ├── cover.pdf     ← KDP wrap cover (17.34×11.25 for 40 pages)
+│   ├── cover_front.pdf  ← front only, for preview
+│   ├── cover.png     ← the titled front artwork
+│   ├── interior.zip  ← interior.pdf + cover.pdf
 │   └── manifest.json
 ├── qa/
 │   ├── report.json
@@ -218,7 +232,7 @@ below is a subcommand: `python kdp.py --help` lists them all, and
 | 1 | `python kdp.py prompts <book> [--force]` | Scaffold `prompts/001.md ... NNN.md` and `cover.md` from `book.yaml` | Without `--force`, existing prompts are never overwritten; `--force` also drops numbered files above the new `page_count`. Creates `book.yaml` + folders if missing. |
 | 2 | `python kdp.py generate <book> [--dry-run] [--limit N] [--start N] [--delay S] [--include-cover \| --no-include-cover]` | Send prompts to the provider from `book.yaml`, download into `input/` | Provider/model/style come from `book.yaml`, not flags. `--start` resumes an interrupted run. |
 | 3 | `python kdp.py regenerate <book> <page...> [--dry-run]` | Re-generate specific images from their prompts, overwriting `input/` | `25` matches `025.md`; `cover` matches `cover.md`. Same settings as `generate`. |
-| 4 | `python kdp.py build <book>` | Full pipeline → `output/interior.pdf`, `interior.zip`, `manifest.json`, `output/cover.png`, `qa/` | Wipes `work/`, `output/`, `qa/` first; never touches `input/`. Exit 0 = PASS/WARNING, 1 = FAILED. |
+| 4 | `python kdp.py build <book>` | Full pipeline → `output/interior.pdf`, `output/cover.pdf` (KDP wrap), `cover_front.pdf`, `cover.png`, `interior.zip`, `manifest.json`, `qa/` | Wipes `work/`, `output/`, `qa/` first; never touches `input/`. Exit 0 = PASS/WARNING, 1 = FAILED. |
 | 5 | `python kdp.py validate <book>` | Check source images + existing PDF, no rebuild | Read-only; needs an existing `book.yaml`. |
 | 6 | `python kdp.py status <book>` | Show config, page counts and last QA status | Read-only; useful before/after every step. |
 | 7 | `python kdp.py metadata <book> [--force]` | Generate `books/<name>/metadata.md` for the KDP listing | Without `--force`, an existing file is kept. Run after a clean build. |
@@ -376,7 +390,9 @@ cover_text:
 ```
 
 Set `enabled: false` to keep the generated artwork untouched. `input/cover.png`
-is never modified — only `output/cover.png` gets the text.
+is never modified — only `output/cover.png` gets the text. `build` then places
+that artwork on the front panel of the full wrap `output/cover.pdf` (back +
+spine + front + bleed).
 
 ## Generating KDP listing metadata
 
@@ -408,6 +424,10 @@ page_count:
 background: white
 color_mode: grayscale   # grayscale | rgb
 image_fit: contain      # preserves aspect ratio, pads with white, never crops/stretches
+safe_margin_in: 0.25    # keep interior art this far from the trim edge (KDP min)
+cover_bleed_in: 0.125   # bleed on the outside of the wrap cover (KDP)
+cover_back: ""          # optional back-cover image in input/; "" = white back
+cover_spine_in: 0.0     # 0 = derive from kdp.paper_type + page count
 
 # Optional: crisp up low-res black-and-white line art before scaling it to
 # the print canvas. Off by default. threshold=170 + LANCZOS + light UnsharpMask
@@ -417,11 +437,11 @@ image_fit: contain      # preserves aspect ratio, pads with white, never crops/s
 line_art:
   enhance: false
   threshold: 170          # grays below -> black, above -> white; 0 disables
-  unsharp_radius: 0.8
-  unsharp_percent: 80
+  unsharp_radius: 0.6
+  unsharp_percent: 60
   unsharp_threshold: 3
   upscale_filter: lanczos # lanczos | bicubic | nearest
-  antialias_blur: 0.8     # 0 = no anti-alias blur
+  antialias_blur: 1.0     # 0 = no anti-alias blur
 
 blank_page:
   action: warning        # warning | fail
@@ -434,6 +454,8 @@ generate:
   model: ""
   size: ""
   style_id: ""
+kdp:
+  paper_type: white   # white | cream | color — drives the cover spine width
 cover_text:
   enabled: true
   title: ""

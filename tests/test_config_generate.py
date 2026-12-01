@@ -47,6 +47,27 @@ class TestGenerateConfig(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_config(book_dir)
 
+    def test_kdp_safe_defaults(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = load_config(write_config(tmp))
+            self.assertEqual(config.safe_margin_in, 0.25)
+            self.assertEqual(config.cover_bleed_in, 0.125)
+
+    def test_spine_width_from_paper_type(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = load_config(write_config(tmp))
+            self.assertEqual(config.kdp["paper_type"], "white")
+            self.assertEqual(config.spine_width_in, 0.0)  # 1 page rounds to 0.00 in
+
+            book_dir = write_config(tmp, "\ncover_spine_in: 0.3\n")
+            self.assertEqual(load_config(book_dir).spine_width_in, 0.3)
+
+    def test_negative_safe_margin_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = write_config(tmp, "\nsafe_margin_in: -0.1\n")
+            with self.assertRaises(ValueError):
+                load_config(book_dir)
+
     def test_line_art_defaults_to_disabled(self):
         with tempfile.TemporaryDirectory() as tmp:
             config = load_config(write_config(tmp))

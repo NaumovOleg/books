@@ -30,6 +30,14 @@ DEFAULTS = {
     "background": "white",
     "color_mode": "grayscale",
     "image_fit": "contain",
+    # KDP asks for interior content at least 0.25 in from the trim edge.
+    "safe_margin_in": 0.25,
+    # Full-bleed cover = trim size + this much on each side (KDP: 0.125 in).
+    "cover_bleed_in": 0.125,
+    # Optional back-cover image in input/. Empty = plain white back.
+    "cover_back": "",
+    # 0 = derive the spine from kdp.paper_type and the page count.
+    "cover_spine_in": 0.0,
     # Optional crisp-line enhancement for black-and-white line art. Off by
     # default: it changes the pixels, so existing books stay byte-identical
     # unless a book explicitly opts in.
@@ -82,6 +90,7 @@ DEFAULTS = {
         "series": {"title": "", "number": ""},
         "edition_number": "",
         "description": "",
+        "paper_type": "white",
         "is_public_domain": False,
         "is_adult_content": False,
         "reading_age": {"min": "", "max": ""},
@@ -159,6 +168,21 @@ color_mode: grayscale
 # aspect ratio, padding any leftover space with white. Never crops, never
 # stretches/distorts the artwork. This is currently the only supported mode.
 image_fit: contain
+
+# KDP prints can't reach the trim edge: keep every interior page's artwork
+# this far inside it. 0.25 in is KDP's minimum; raise it if you want more air.
+safe_margin_in: 0.25
+
+# Full-bleed cover PDF size = trim size + bleed on each side. KDP asks for
+# 0.125 in (about 3 mm) on top, bottom and the outer edge.
+cover_bleed_in: 0.125
+
+# KDP paperback covers are a single wrap: back + spine + front. If you have a
+# back-cover image, put its filename here; otherwise the back is plain white.
+# The spine width is derived from kdp.paper_type and page_count, or you can
+# set cover_spine_in explicitly (0 = auto).
+cover_back: ""
+cover_spine_in: 0.0
 
 # Optional: crisp up black-and-white line art before scaling it to the print
 # canvas. Useful when the source is low-res and its anti-aliased edges look
@@ -274,6 +298,9 @@ kdp:
   # As shown in KDP's language dropdown, e.g. english, german, french.
   language: english
 
+  # Paper stock drives the spine width KDP expects: white | cream | color.
+  paper_type: white
+
   # Optional. KDP inserts a colon between title and subtitle automatically.
   subtitle: ""
 
@@ -374,8 +401,12 @@ class BookConfig:
     blank_page_min_nonwhite_fraction: float
     output_pdf: bool
     output_zip: bool
+    safe_margin_in: float = 0.25
+    cover_bleed_in: float = 0.125
+    cover_spine_in: float = 0.0
     line_art: dict = field(default_factory=dict)
     cover_filename: str | None = None
+    cover_back_filename: str | None = None
     description: str = ""
     style: str = DEFAULT_PROMPT_STYLE
     cover_style: str = DEFAULT_COVER_STYLE
@@ -397,6 +428,16 @@ class BookConfig:
     @property
     def canvas_size(self) -> tuple[int, int]:
         return (self.width_px, self.height_px)
+
+    @property
+    def spine_width_in(self) -> float:
+        """KDP paperback spine width. Explicit config wins; otherwise derive
+        it from the paper stock and the final interior page count."""
+        if self.cover_spine_in > 0:
+            return self.cover_spine_in
+        factor = {"white": 0.002252, "cream": 0.0025, "color": 0.002347}
+        paper = str((self.kdp.get("paper_type") or "white")).strip().lower()
+        return round(self.page_count_max * factor.get(paper, factor["white"]), 2)
 
     @property
     def trim_label(self) -> str:
@@ -463,6 +504,30 @@ def load_config(book_dir: Path) -> BookConfig:
         raise ValueError("line_art.antialias_blur must be a number >= 0")
     cfg["line_art"]["antialias_blur"] = antialias_blur
 
+    def _pixels_in(value: object, name: str) -> float:
+        try:
+            number = float(value if value is not None else 0.0)
+        except (TypeError, ValueError):
+            raise ValueError(f"{name} must be a number >= 0")
+        if number < 0:
+            raise ValueError(f"{name} must be a number >= 0")
+        return number
+
+    safe_margin_in = _pixels_in(cfg.get("safe_margin_in"), "safe_margin_in")
+    cover_bleed_in = _pixels_in(cfg.get("cover_bleed_in"), "cover_bleed_in")
+    cover_spine_in = _pixels_in(cfg.get("cover_spine_in"), "cover_spine_in")
+
+    paper_type = str(cfg["kdp"].get("paper_type") or "white").strip().lower()
+    if paper_type not in {"white", "cream", "color"}:
+        raise ValueError(
+            f"Unsupported kdp.paper_type '{paper_type}'. Supported: white, cream, color"
+        )
+    cfg["kdp"]["paper_type"] = paper_type
+    if safe_margin_in * 2 >= min(float(cfg["trim_size"]["width_in"]), float(cfg["trim_size"]["height_in"])):
+        raise ValueError("safe_margin_in is too large for this trim size")
+    if cover_bleed_in * 2 >= min(float(cfg["trim_size"]["width_in"]), float(cfg["trim_size"]["height_in"])):
+        raise ValueError("cover_bleed_in is too large for this trim size")
+
     return BookConfig(
         title=cfg["title"],
         description=cfg.get("description") or "",
@@ -484,7 +549,11 @@ def load_config(book_dir: Path) -> BookConfig:
         ),
         output_pdf=bool(cfg["output"]["pdf"]),
         output_zip=bool(cfg["output"]["zip"]),
+        safe_margin_in=safe_margin_in,
+        cover_bleed_in=cover_bleed_in,
+        cover_spine_in=cover_spine_in,
         cover_filename=(cfg.get("cover") or "").strip() or None,
+        cover_back_filename=(cfg.get("cover_back") or "").strip() or None,
         consistency=cfg.get("consistency") or {},
         kdp=cfg.get("kdp") or {},
         generate=cfg["generate"],
