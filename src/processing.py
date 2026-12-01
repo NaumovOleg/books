@@ -68,10 +68,12 @@ def process_image(img: Image.Image, config: BookConfig) -> ProcessedPage:
     # upscale beyond native resolution unless the source is smaller than the
     # page (then we scale up and warn, since print quality will suffer).
     src_w, src_h = artwork.size
-    # Artwork is contained inside a smaller "safe" rectangle. The final page
-    # canvas is unchanged; the white border keeps content away from the trim
-    # edge so a printer's cut can't eat into the illustration (KDP: 0.25 in).
-    margin_px = round(float(getattr(config, "safe_margin_in", 0.0)) * config.dpi)
+    # Artwork is contained inside a smaller "content" rectangle. The final
+    # page canvas is unchanged; the white border keeps content away from the
+    # trim edge so a printer's cut can't eat into the illustration. Use the
+    # combined KDP safe margin + extra build-time margin for interiors; cover
+    # processing can pass a config with extra_safe_margin_in=0.
+    margin_px = round(float(config.content_margin_in) * config.dpi)
     usable_w = max(1, canvas_w - 2 * margin_px)
     usable_h = max(1, canvas_h - 2 * margin_px)
     scale = min(usable_w / src_w, usable_h / src_h)

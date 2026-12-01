@@ -32,6 +32,9 @@ DEFAULTS = {
     "image_fit": "contain",
     # KDP asks for interior content at least 0.25 in from the trim edge.
     "safe_margin_in": 0.25,
+    # Extra inset on top of safe_margin_in. KDP's checker can reject artwork
+    # that lands exactly on 0.25 in, so keep a small additional gap by default.
+    "extra_safe_margin_in": 0.05,
     # Full-bleed cover = trim size + this much on each side (KDP: 0.125 in).
     "cover_bleed_in": 0.125,
     # Optional back-cover image in input/. Empty = plain white back.
@@ -176,6 +179,12 @@ image_fit: contain
 # this far inside it. 0.25 in is KDP's minimum; raise it if you want more air.
 safe_margin_in: 0.25
 
+# Additional inset for the build step, added to safe_margin_in. KDP's checker
+# can reject artwork sitting exactly on the 0.25 in boundary, so 0.05 in of
+# extra space is used by default (total: 0.30 in). Set to 0 to use only
+# safe_margin_in. Covers are full-bleed and ignore this setting.
+extra_safe_margin_in: 0.05
+
 # Full-bleed cover PDF size = trim size + bleed on each side. KDP asks for
 # 0.125 in (about 3 mm) on top, bottom and the outer edge.
 cover_bleed_in: 0.125
@@ -217,11 +226,10 @@ blank_page:
   min_nonwhite_fraction: 0.001
 
 # Minimum effective resolution of each source image on the printable area
-# (trim size minus safe_margin_in). Below this, build/validate report a
-# resolution issue so low-res AI pages can't silently ship in a printed book.
-# 200 DPI is achievable with Recraft's 2K Pro model; KDP's 300 DPI ideal needs
-# a source taller than Recraft emits, so keep this realistic unless you use a
-# higher-resolution generator.
+# (trim size minus safe_margin_in minus extra_safe_margin_in). Below this,
+# build/validate report a resolution issue so low-res AI pages can't silently
+# ship in a printed book. 200 DPI is achievable with Recraft's cheap 1K model
+# plus crisp upscaling; KDP's 300 DPI ideal needs even more pixels.
 source_resolution:
   min_dpi: 200
   action: warning   # warning | fail
@@ -415,6 +423,7 @@ class BookConfig:
     source_min_dpi: float = 200
     source_resolution_action: str = "warning"
     safe_margin_in: float = 0.25
+    extra_safe_margin_in: float = 0.05
     cover_bleed_in: float = 0.125
     cover_spine_in: float = 0.0
     line_art: dict = field(default_factory=dict)
@@ -441,6 +450,15 @@ class BookConfig:
     @property
     def canvas_size(self) -> tuple[int, int]:
         return (self.width_px, self.height_px)
+
+    @property
+    def content_margin_in(self) -> float:
+        """Total inset from the trim edge for interior artwork.
+
+        ``safe_margin_in`` is KDP's 0.25 in minimum; the extra margin keeps
+        artwork clearly inside it so a strict checker can't flag edge ink.
+        """
+        return self.safe_margin_in + self.extra_safe_margin_in
 
     @property
     def spine_width_in(self) -> float:
@@ -527,6 +545,9 @@ def load_config(book_dir: Path) -> BookConfig:
         return number
 
     safe_margin_in = _pixels_in(cfg.get("safe_margin_in"), "safe_margin_in")
+    extra_safe_margin_in = _pixels_in(
+        cfg.get("extra_safe_margin_in"), "extra_safe_margin_in"
+    )
     cover_bleed_in = _pixels_in(cfg.get("cover_bleed_in"), "cover_bleed_in")
     cover_spine_in = _pixels_in(cfg.get("cover_spine_in"), "cover_spine_in")
 
@@ -547,8 +568,9 @@ def load_config(book_dir: Path) -> BookConfig:
             f"Unsupported kdp.paper_type '{paper_type}'. Supported: white, cream, color"
         )
     cfg["kdp"]["paper_type"] = paper_type
-    if safe_margin_in * 2 >= min(float(cfg["trim_size"]["width_in"]), float(cfg["trim_size"]["height_in"])):
-        raise ValueError("safe_margin_in is too large for this trim size")
+    content_margin_in = safe_margin_in + extra_safe_margin_in
+    if content_margin_in * 2 >= min(float(cfg["trim_size"]["width_in"]), float(cfg["trim_size"]["height_in"])):
+        raise ValueError("safe_margin_in + extra_safe_margin_in is too large for this trim size")
     if cover_bleed_in * 2 >= min(float(cfg["trim_size"]["width_in"]), float(cfg["trim_size"]["height_in"])):
         raise ValueError("cover_bleed_in is too large for this trim size")
 
@@ -576,6 +598,7 @@ def load_config(book_dir: Path) -> BookConfig:
         source_min_dpi=source_min_dpi,
         source_resolution_action=source_action,
         safe_margin_in=safe_margin_in,
+        extra_safe_margin_in=extra_safe_margin_in,
         cover_bleed_in=cover_bleed_in,
         cover_spine_in=cover_spine_in,
         cover_filename=(cfg.get("cover") or "").strip() or None,

@@ -118,10 +118,19 @@ def cmd_build(args: argparse.Namespace) -> int:
             print(f"Invalid cover image:\n{e.path.name}\n")
             print(f"Reason:\n{e.reason}")
             return 1
+        # Covers ignore the extra interior inset, so measure their resolution
+        # against the same margin the cover-processing step actually uses.
         issues += valmod.check_source_resolution(
-            f"COVER: {cover_path.name}", loaded_cover.width, loaded_cover.height, config
+            f"COVER: {cover_path.name}",
+            loaded_cover.width,
+            loaded_cover.height,
+            replace(config, extra_safe_margin_in=0.0),
         )
-        cover_processed = procmod.process_image(loaded_cover.image, replace(config, color_mode="rgb"))
+        # Covers are full-bleed: the extra interior-edge inset must not apply.
+        cover_processed = procmod.process_image(
+            loaded_cover.image,
+            replace(config, color_mode="rgb", extra_safe_margin_in=0.0),
+        )
         loaded_cover.image.close()
         cover_image = covermod.add_cover_text(cover_processed.image, config)
         cover_out_path = output_dir / "cover.png"
@@ -173,7 +182,8 @@ def cmd_build(args: argparse.Namespace) -> int:
                 print(f"Reason:\n{e.reason}")
                 return 1
             back_trim = procmod.process_image(
-                loaded_back.image, replace(config, color_mode="rgb")
+                loaded_back.image,
+                replace(config, color_mode="rgb", extra_safe_margin_in=0.0),
             ).image
             loaded_back.image.close()
             back_bleed = _fit_to_bleed(back_trim)

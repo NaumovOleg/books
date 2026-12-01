@@ -35,9 +35,11 @@ background: white
 color_mode: grayscale
 image_fit: contain
 
-# KDP print-safe defaults: interior art stays 0.25in inside the trim;
+# KDP print-safe defaults: interior art stays 0.30in inside the trim
+# (KDP's 0.25in minimum + 0.05in extra so a strict edge check won't flag it);
 # the cover PDF is built at 8.5x11 + 0.125in bleed on each side.
 safe_margin_in: 0.25
+extra_safe_margin_in: 0.05
 cover_bleed_in: 0.125
 cover_back: ""        # нет задней обложки — делаем белую
 cover_spine_in: 0.0   # 0 = посчитать из kdp.paper_type и числа страниц

@@ -46,7 +46,23 @@ class TestGenerateConfig(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             config = load_config(write_config(tmp))
             self.assertEqual(config.safe_margin_in, 0.25)
+            self.assertEqual(config.extra_safe_margin_in, 0.05)
+            self.assertEqual(config.content_margin_in, 0.30)
             self.assertEqual(config.cover_bleed_in, 0.125)
+
+    def test_extra_safe_margin_override_and_validation(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = write_config(tmp, "\nextra_safe_margin_in: 0.1\n")
+            config = load_config(book_dir)
+            self.assertEqual(config.content_margin_in, 0.35)
+
+            book_dir = write_config(tmp, "\nextra_safe_margin_in: -0.1\n")
+            with self.assertRaises(ValueError):
+                load_config(book_dir)
+
+            book_dir = write_config(tmp, "\nextra_safe_margin_in: 5\n")
+            with self.assertRaises(ValueError):
+                load_config(book_dir)
 
     def test_source_resolution_defaults(self):
         with tempfile.TemporaryDirectory() as tmp:

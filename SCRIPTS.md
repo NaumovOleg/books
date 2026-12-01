@@ -56,8 +56,10 @@ python kdp.py prompts books/my-book
   upscale, ~$0.039 за страницу);
 - `source_resolution` — минимальное эффективное DPI исходника на печатной
   области (по умолчанию 200, `warning`); старые 1K-страницы попадут в QA;
-- `safe_margin_in: 0.25` и `cover_bleed_in: 0.125` — KDP-безопасные отступы
-  внутри и вылет обложки;
+- `safe_margin_in: 0.25` и `extra_safe_margin_in: 0.05` — внутренний рисунок
+  держится на 0.30 in от обреза (KDP требует минимум 0.25 in, запас 0.05 in
+  защищает от ошибки проверки на самом краю); `cover_bleed_in: 0.125` — вылет
+  обложки;
 - `cover_back` — файл задней обложки в `input/` (пусто = белая), `cover_spine_in`
   (0 = авто) и `kdp.paper_type: white|cream|color` для ширины корешка;
 - `cover_text` — название, которое будет нарисовано на обложке (`author: false`
@@ -103,15 +105,15 @@ generate:
 
 ```dotenv
 RECRAFT_MODEL=recraftv4_1     # дешёвая 1K-модель ($0.035)
-RECRAFT_UPSCALE=crisp         # + $0.004 => ~3018x4096 (~377 DPI)
+RECRAFT_UPSCALE=crisp         # + $0.004 => ~3018x4096 (~382 DPI)
 RECRAFT_IMAGE_SIZE=3:4        # пусто = вывести из trim_size
 RECRAFT_STYLE_ID=             # опциональный стиль
 ```
 
 По умолчанию дешёвый комбо: `recraftv4_1` выдаёт 896x1216, затем crisp upscale
-Recraft ($\approx$ 3018x4096, ~377 эффективных DPI на области 8.5x11 с отступом
-0.25 in). Это $\approx$ $0.039 за страницу вместо $0.21 у 2K Pro. Сырой 1K без
-апскейла (~112 DPI) `build`/`validate` помечают как `low_resolution`.
+Recraft ($\approx$ 3018x4096, ~382 эффективных DPI на области 8.5x11 с отступом
+0.30 in). Это $\approx$ $0.039 за страницу вместо $0.21 у 2K Pro. Сырой 1K без
+апскейла (~113 DPI) `build`/`validate` помечают как `low_resolution`.
 `RECRAFT_MODEL=recraftv4_1_pro` даёт нативный 2K, но в ~6 раз дороже.
 
 ### Шаг 4. Сгенерировать картинки
@@ -148,8 +150,11 @@ python kdp.py build books/my-book
 `output/interior.pdf`, `output/cover.pdf`, `output/interior.zip` (оба PDF),
 `output/manifest.json`, `output/cover.png` (с надписью из `cover_text`) и
 `output/cover_front.pdf` (только передняя сторона, для просмотра).
-Внутренние страницы держатся на расстоянии `safe_margin_in` (0.25 in) от
-обреза. `cover.pdf` — полноценный разворот KDP: задняя сторона + корешок +
+Внутренние страницы держатся на расстоянии `safe_margin_in +
+extra_safe_margin_in` (0.25 + 0.05 = 0.30 in) от обреза — добавочные 0.05 in
+нужны, чтобы строгая проверка KDP не ругалась на рисование по самой границе.
+Обложка остаётся полнообъёмной (extra-отступ на неё не действует).
+`cover.pdf` — полноценный разворот KDP: задняя сторона + корешок +
 передняя, с вылетом 0.125 in по внешним краям. Для 40 страниц на белой бумаге
 это размер **17.34×11.25 in** — именно то, что ждёт проверка KDP.
 

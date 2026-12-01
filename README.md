@@ -119,8 +119,11 @@ python kdp.py build books/my-book
 Reads `input/`, writes `work/`, `output/` and `qa/` from scratch, and produces
 `output/interior.pdf`, `output/cover.pdf`, `output/cover_front.pdf`,
 `output/cover.png`, `output/interior.zip` (manuscript + cover) and
-`output/manifest.json`. Interior pages are kept `safe_margin_in` (0.25 in by
-default) away from the trim. `cover.pdf` is a **wraparound** paperback cover:
+`output/manifest.json`. Interior pages are kept
+`safe_margin_in + extra_safe_margin_in` (0.25 + 0.05 = 0.30 in by default)
+away from the trim — the extra 0.05 in keeps a strict KDP edge check from
+flagging artwork on the 0.25 in boundary. Covers are full-bleed and ignore the
+extra margin. `cover.pdf` is a **wraparound** paperback cover:
 back + spine + front, with 0.125 in bleed on the outside edges — for an
 8.5×11 in / 40-page book on white paper that is **17.34×11.25 in**, which is
 exactly the size KDP's cover checker expects. **Exit code 0** = PDFs produced
@@ -327,11 +330,11 @@ python kdp.py generate books/my-book
 The default is a **cheap print-quality combo**: `recraftv4_1` generates a 1K
 image (896x1216 at 3:4, $0.035) and `RECRAFT_UPSCALE=crisp` asks Recraft's
 crisp-upscale endpoint to cleanly enlarge it to ~3018x4096 for another $0.004.
-That is ~377 effective DPI on an 8.5x11 page with 0.25 in margins — enough for
-publication — at ~$0.039/image instead of $0.21 for the 2K Pro model. The
+That is ~382 effective DPI on an 8.5x11 page with 0.30 in content margins —
+enough for publication — at ~$0.039/image instead of $0.21 for the 2K Pro model. The
 `line_art` config then snaps the enlarged edges to crisp black/white.
 
-Set `RECRAFT_UPSCALE=none` for drafts (raw 1K output, ~112 DPI), or
+Set `RECRAFT_UPSCALE=none` for drafts (raw 1K output, ~113 DPI), or
 `RECRAFT_MODEL=recraftv4_1_pro` if you want native 2K generation at ~6x the
 cost. `RECRAFT_IMAGE_SIZE` sets the aspect ratio (blank = closest Recraft
 ratio to `trim_size`), and `RECRAFT_STYLE_ID` reuses a custom Recraft style
@@ -430,7 +433,8 @@ page_count:
 background: white
 color_mode: grayscale   # grayscale | rgb
 image_fit: contain      # preserves aspect ratio, pads with white, never crops/stretches
-safe_margin_in: 0.25    # keep interior art this far from the trim edge (KDP min)
+safe_margin_in: 0.25    # KDP minimum inset from the trim edge
+extra_safe_margin_in: 0.05  # extra build-time inset (total 0.30 in); covers ignore it
 cover_bleed_in: 0.125   # bleed on the outside of the wrap cover (KDP)
 cover_back: ""          # optional back-cover image in input/; "" = white back
 cover_spine_in: 0.0     # 0 = derive from kdp.paper_type + page count
