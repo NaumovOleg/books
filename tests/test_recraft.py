@@ -1,15 +1,19 @@
 import json
 import os
+import tempfile
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 from src.recraft import (
     DEFAULT_MODEL,
+    NO_SOLID_FILLS_INSTRUCTION,
     build_payload,
     choose_size,
     extract_image_url,
     extract_upscale_url,
+    generate_book,
     require_token,
     resolve_model,
     resolve_size,
@@ -165,6 +169,70 @@ class TestRecraft(unittest.TestCase):
                 "upscale": "none",
             },
         )
+
+    def test_generate_book_skips_existing_pages(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp)
+            prompts_dir = book_dir / "prompts"
+            prompts_dir.mkdir()
+            (prompts_dir / "001.md").write_text("A girl and a dog.", encoding="utf-8")
+            (prompts_dir / "002.md").write_text("A girl and a cat.", encoding="utf-8")
+            input_dir = book_dir / "input"
+            input_dir.mkdir()
+            (input_dir / "001.png").write_bytes(b"existing")
+
+            calls = []
+
+            def fake_generate_one(name, prompt, dest_dir, **kwargs):
+                calls.append(name)
+                return dest_dir / f"{name}.png"
+
+            with patch("src.recraft.generate_one", side_effect=fake_generate_one), \
+                 patch("src.recraft.auth_headers", return_value={}), \
+                 patch("src.recraft.time.sleep"):
+                done = generate_book(
+                    book_dir,
+                    include_cover=False,
+                    monochrome=False,
+                    skip_existing=True,
+                )
+
+            self.assertEqual(done, 1)
+            self.assertEqual(calls, ["002"])
+
+    def test_generate_book_regenerates_all_when_skip_disabled(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp)
+            prompts_dir = book_dir / "prompts"
+            prompts_dir.mkdir()
+            (prompts_dir / "001.md").write_text("A girl and a dog.", encoding="utf-8")
+            input_dir = book_dir / "input"
+            input_dir.mkdir()
+            (input_dir / "001.png").write_bytes(b"existing")
+
+            calls = []
+
+            def fake_generate_one(name, prompt, dest_dir, **kwargs):
+                calls.append(name)
+                return dest_dir / f"{name}.png"
+
+            with patch("src.recraft.generate_one", side_effect=fake_generate_one), \
+                 patch("src.recraft.auth_headers", return_value={}), \
+                 patch("src.recraft.time.sleep"):
+                done = generate_book(
+                    book_dir,
+                    include_cover=False,
+                    monochrome=False,
+                    skip_existing=False,
+                )
+
+            self.assertEqual(done, 1)
+            self.assertEqual(calls, ["001"])
+
+    def test_no_solid_fills_instruction_text(self):
+        self.assertIn("line art", NO_SOLID_FILLS_INSTRUCTION)
+        self.assertIn("solid black", NO_SOLID_FILLS_INSTRUCTION)
+        self.assertIn("white", NO_SOLID_FILLS_INSTRUCTION)
 
     @patch.dict(os.environ, {"RECRAFT_API_TOKEN": "canonical"}, clear=True)
     def test_require_token_prefers_canonical_name(self):

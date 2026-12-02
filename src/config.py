@@ -54,6 +54,10 @@ DEFAULTS = {
         "antialias_blur": 0.0,
     },
     "blank_page": {"action": "warning", "min_nonwhite_fraction": 0.001},
+    # Coloring pages must be outlines-only. A single near-black blob larger
+    # than this fraction of the page is flagged as a likely solid fill (the
+    # generator ignored "no solid black fills"). Warning by default.
+    "solid_fill": {"action": "warning", "max_fraction": 0.02},
     # Minimum effective resolution of a source image on the printable area
     # (trim size minus safe margins). 200 DPI is a realistic floor for 2K
     # generator output; KDP recommends 300 DPI, but that needs >3150 px on the
@@ -69,6 +73,9 @@ DEFAULTS = {
         # When true, generated interior pages are thresholded to pure
         # black-and-white PNGs at download time. Covers stay full color.
         "monochrome": False,
+        # Append an explicit "no solid black fills" instruction to prompts
+        # at generation time. Keeps line art colorable (outlines only).
+        "no_solid_fills": True,
     },
     # Text drawn onto output/cover.png at build time. Image generators are
     # unreliable at spelling, so the title is added programmatically instead.
@@ -228,6 +235,16 @@ blank_page:
   action: warning
   min_nonwhite_fraction: 0.001
 
+# Coloring pages must be outlines-only — a big solid black filled shape can't
+# be colored in, so it's a generation mistake. This flags a page whose largest
+# connected near-black blob is bigger than max_fraction of the page.
+# action: "warning" reports it in qa/ but still builds; "fail" stops the build.
+# Thin outlines (even large ones) are ignored; only blobby filled areas trip it.
+# max_fraction: 0.02 means a single filled blob covering >2% of the page.
+solid_fill:
+  action: warning
+  max_fraction: 0.02
+
 # Minimum effective resolution of each source image on the printable area
 # (trim size minus safe_margin_in minus extra_safe_margin_in). Below this,
 # build/validate report a resolution issue so low-res AI pages can't silently
@@ -270,9 +287,13 @@ cover_style: "{cover_style}"
 # white at download time (the cover is left full color). Models sometimes add
 # color despite a "no color" prompt; this makes the source files reliably
 # black-and-white before the build pipeline ever sees them.
+# no_solid_fills: true appends an explicit "outlines only, no solid black fills"
+# instruction to every interior prompt at generation time, so pages stay
+# colorable (white interiors, thin black lines/details). Covers are exempt.
 generate:
   provider: recraft
   monochrome: false
+  no_solid_fills: true
 
 # Text drawn onto output/cover.png at build time. Image models can't be
 # trusted to spell the title correctly, so the cover image is generated
@@ -428,6 +449,8 @@ class BookConfig:
     blank_page_min_nonwhite_fraction: float
     output_pdf: bool
     output_zip: bool
+    solid_fill_action: str = "warning"
+    solid_fill_max_fraction: float = 0.02
     source_min_dpi: float = 200
     source_resolution_action: str = "warning"
     safe_margin_in: float = 0.25
@@ -559,6 +582,19 @@ def load_config(book_dir: Path) -> BookConfig:
     cover_bleed_in = _pixels_in(cfg.get("cover_bleed_in"), "cover_bleed_in")
     cover_spine_in = _pixels_in(cfg.get("cover_spine_in"), "cover_spine_in")
 
+    solid_fill = cfg["solid_fill"]
+    solid_fill_action = str(solid_fill.get("action") or "warning").strip().lower()
+    if solid_fill_action not in SUPPORTED_SOURCE_RESOLUTION_ACTIONS:
+        raise ValueError(
+            f"Unsupported solid_fill.action '{solid_fill.get('action')}'. "
+            f"Supported: {sorted(SUPPORTED_SOURCE_RESOLUTION_ACTIONS)}"
+        )
+    solid_fill_max_fraction = _pixels_in(
+        solid_fill.get("max_fraction"), "solid_fill.max_fraction"
+    )
+    solid_fill["action"] = solid_fill_action
+    solid_fill["max_fraction"] = solid_fill_max_fraction
+
     source_res = cfg["source_resolution"]
     source_min_dpi = _pixels_in(source_res.get("min_dpi"), "source_resolution.min_dpi")
     source_action = str(source_res.get("action") or "warning").strip().lower()
@@ -601,6 +637,8 @@ def load_config(book_dir: Path) -> BookConfig:
         blank_page_min_nonwhite_fraction=float(
             cfg["blank_page"]["min_nonwhite_fraction"]
         ),
+        solid_fill_action=solid_fill_action,
+        solid_fill_max_fraction=solid_fill_max_fraction,
         output_pdf=bool(cfg["output"]["pdf"]),
         output_zip=bool(cfg["output"]["zip"]),
         source_min_dpi=source_min_dpi,

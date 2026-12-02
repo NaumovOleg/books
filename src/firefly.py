@@ -21,6 +21,14 @@ IMS_TOKEN_URL = "https://ims-na1.adobelogin.com/ims/token/v3"
 GENERATE_URL = "https://firefly-api.adobe.io/v3/images/generate"
 SCOPE = "openid,AdobeID,session,additional_info,read_organizations,firefly_api,ff_apis"
 
+NO_SOLID_FILLS_INSTRUCTION = (
+    "\n\nCRITICAL: pure black-and-white line art ONLY. "
+    "Black is for thin outlines and fine details ONLY — NEVER fill large areas, "
+    "shapes, or backgrounds solid black. All interiors and backgrounds stay "
+    "pure white so a child can color them in. No solid black fills, no silhouettes, "
+    "no heavy black patches."
+)
+
 
 def _require_env(name: str) -> str:
     value = os.environ.get(name)
@@ -78,6 +86,7 @@ def generate_one(
     *,
     headers: dict | None = None,
     dry_run: bool = False,
+    no_solid_fills: bool = True,
 ) -> Path | None:
     """Generate one image from one prompt; return the saved path or None.
 
@@ -86,6 +95,9 @@ def generate_one(
     if not prompt or "[SUBJECT" in prompt:
         print(f"{name}: skipped (empty or unfilled [SUBJECT] placeholder)")
         return None
+
+    if no_solid_fills and name != "cover":
+        prompt = prompt + NO_SOLID_FILLS_INSTRUCTION
 
     payload = {
         "prompt": prompt,
@@ -136,6 +148,8 @@ def generate_book(
     limit: int | None = None,
     include_cover: bool = True,
     dry_run: bool = False,
+    no_solid_fills: bool = True,
+    skip_existing: bool = True,
 ) -> int:
     """POSTs one Firefly generate request per prompt file and downloads the
     result straight into book_dir/input/<page>.<ext> — the folder
@@ -149,7 +163,11 @@ def generate_book(
 
     done = 0
     for name, prompt in pages:
-        dest = generate_one(name, prompt, input_dir, headers=headers, dry_run=dry_run)
+        # Skip if already exists in input/
+        if skip_existing and any(input_dir.glob(f"{name}.*")):
+            print(f"{name}: skipped (already exists in input/)")
+            continue
+        dest = generate_one(name, prompt, input_dir, headers=headers, dry_run=dry_run, no_solid_fills=no_solid_fills)
         if dest is not None:
             done += 1
             time.sleep(delay)

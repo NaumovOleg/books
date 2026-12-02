@@ -7,6 +7,7 @@ from src.validation import (
     check_blank_page,
     check_page_count,
     check_prompt_coverage,
+    check_solid_fill,
     check_source_resolution,
     detect_duplicates,
     overall_status,
@@ -66,6 +67,24 @@ class TestValidation(unittest.TestCase):
     def test_blank_page_fail_when_configured(self):
         issues = check_blank_page("x.png", 0.0, make_config(blank_page_action="fail"))
         self.assertEqual(issues[0].level, "ERROR")
+
+    def test_solid_fill_flagged_above_threshold(self):
+        issues = check_solid_fill("x.png", 0.10, make_config())
+        self.assertEqual(len(issues), 1)
+        self.assertEqual(issues[0].code, "solid_black_fill")
+        self.assertEqual(issues[0].level, "WARNING")
+
+    def test_solid_fill_passes_below_threshold(self):
+        self.assertEqual(check_solid_fill("x.png", 0.005, make_config()), [])
+
+    def test_solid_fill_fail_when_configured(self):
+        issues = check_solid_fill("x.png", 0.10, make_config(solid_fill_action="fail"))
+        self.assertEqual(issues[0].level, "ERROR")
+
+    def test_solid_fill_disabled_with_zero_threshold(self):
+        self.assertEqual(
+            check_solid_fill("x.png", 0.9, make_config(solid_fill_max_fraction=0.0)), []
+        )
 
     def test_low_resolution_warns_by_default(self):
         # 8.5x11 in minus 0.30 in content margins = 7.9x10.4 in printable area.

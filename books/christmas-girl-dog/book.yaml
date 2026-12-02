@@ -68,6 +68,8 @@ cover: "cover.png"
 generate:
   provider: recraft
   monochrome: true
+  # Keep pages colorable: outlines only, never solid black fills.
+  no_solid_fills: true
 
 # The title is rendered onto cover.png deterministically at build time.
 cover_text:

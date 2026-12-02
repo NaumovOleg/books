@@ -34,6 +34,16 @@ DEFAULT_UPSCALE = "crisp"
 SUPPORTED_UPSCALE = {"crisp", "none"}
 TOKEN_ENV_VARS = ("RECRAFT_API_TOKEN", "RECRAFT_TOKEN", "recraft-token")
 
+# Appended to prompts at generation time to prevent solid black filled areas.
+# Line art must be colorable: only outlines/details in black, interiors white.
+NO_SOLID_FILLS_INSTRUCTION = (
+    "\n\nCRITICAL: pure black-and-white line art ONLY. "
+    "Black is for thin outlines and fine details ONLY — NEVER fill large areas, "
+    "shapes, or backgrounds solid black. All interiors and backgrounds stay "
+    "pure white so a child can color them in. No solid black fills, no silhouettes, "
+    "no heavy black patches."
+)
+
 # Recraft accepts a fixed set of aspect ratios (see the API appendix). Fixed
 # order keeps choose_size() deterministic if two ratios are equally close.
 SUPPORTED_RATIOS = (
@@ -233,6 +243,7 @@ def generate_one(
     dry_run: bool = False,
     monochrome: bool = False,
     monochrome_threshold: int = 170,
+    no_solid_fills: bool = True,
 ) -> Path | None:
     """Generate one image from one prompt; return the saved path or None.
 
@@ -242,6 +253,10 @@ def generate_one(
     if not prompt or "[SUBJECT" in prompt:
         print(f"{name}: skipped (empty or unfilled [SUBJECT] placeholder)")
         return None
+
+    # Append no-solid-fills instruction to keep line art colorable.
+    if no_solid_fills and name != "cover":
+        prompt = prompt + NO_SOLID_FILLS_INSTRUCTION
 
     resolved_upscale = resolve_upscale(upscale)
     payload = build_payload(prompt, model=model, size=size, style_id=style_id)
@@ -306,6 +321,8 @@ def generate_book(
     aspect_ratio_hint: str = "",
     monochrome: bool = False,
     monochrome_threshold: int = 170,
+    no_solid_fills: bool = True,
+    skip_existing: bool = True,
 ) -> int:
     """POST one Recraft request per prompt file and save results in input/.
 
@@ -326,6 +343,10 @@ def generate_book(
 
     done = 0
     for name, prompt in pages:
+        # Skip if already exists in input/
+        if skip_existing and any(input_dir.glob(f"{name}.*")):
+            print(f"{name}: skipped (already exists in input/)")
+            continue
         dest = generate_one(
             name,
             prompt,
@@ -338,6 +359,7 @@ def generate_book(
             dry_run=dry_run,
             monochrome=monochrome,
             monochrome_threshold=monochrome_threshold,
+            no_solid_fills=no_solid_fills,
         )
         if dest is not None:
             done += 1

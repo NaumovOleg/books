@@ -20,6 +20,7 @@ class ProcessedPage:
     image: Image.Image
     warnings: list[str]
     nonwhite_fraction: float
+    solid_black_fraction: float = 0.0
 
 
 def _flatten_to_white(img: Image.Image) -> Image.Image:
@@ -41,6 +42,83 @@ def nonwhite_fraction(img: Image.Image, threshold: int = 250) -> float:
         return 0.0
     nonwhite = sum(hist[: threshold + 1])
     return nonwhite / total
+
+
+def solid_black_fraction(
+    img: Image.Image,
+    *,
+    max_side: int = 200,
+    dark_threshold: int = 60,
+    min_area_frac: float = 0.015,
+    min_fill_ratio: float = 0.55,
+) -> float:
+    """Largest solid-black blob as a fraction of the page (0.0 if none).
+
+    A coloring page must be outlines-only: big filled black shapes are a sign
+    the generator ignored the "no solid black fills" instruction. This finds
+    connected near-black regions on a downscaled copy (fast + deterministic)
+    and returns the largest one that is both big enough and "blobby" enough
+    (high area / bounding-box ratio) to be a fill rather than a thin outline.
+    A large outline — even a whole-page circle — has a low fill ratio and is
+    correctly ignored.
+    """
+    thumb = img.convert("L")
+    thumb.thumbnail((max_side, max_side), Image.NEAREST)
+    w, h = thumb.size
+    if w == 0 or h == 0:
+        return 0.0
+    data = thumb.tobytes()  # mode L: one byte (0-255) per pixel
+    total = w * h
+    visited = bytearray(total)
+    best = 0.0
+    for start in range(total):
+        if visited[start] or data[start] >= dark_threshold:
+            continue
+        visited[start] = 1
+        stack = [start]
+        area = 0
+        minx = maxx = start % w
+        miny = maxy = start // w
+        while stack:
+            idx = stack.pop()
+            area += 1
+            x = idx % w
+            y = idx // w
+            if x < minx:
+                minx = x
+            elif x > maxx:
+                maxx = x
+            if y < miny:
+                miny = y
+            elif y > maxy:
+                maxy = y
+            if x > 0:
+                n = idx - 1
+                if not visited[n] and data[n] < dark_threshold:
+                    visited[n] = 1
+                    stack.append(n)
+            if x < w - 1:
+                n = idx + 1
+                if not visited[n] and data[n] < dark_threshold:
+                    visited[n] = 1
+                    stack.append(n)
+            if y > 0:
+                n = idx - w
+                if not visited[n] and data[n] < dark_threshold:
+                    visited[n] = 1
+                    stack.append(n)
+            if y < h - 1:
+                n = idx + w
+                if not visited[n] and data[n] < dark_threshold:
+                    visited[n] = 1
+                    stack.append(n)
+        area_frac = area / total
+        if area_frac < min_area_frac:
+            continue
+        bbox_area = max(1, (maxx - minx + 1) * (maxy - miny + 1))
+        if area / bbox_area >= min_fill_ratio and area_frac > best:
+            best = area_frac
+    return best
 
 
 def process_image(img: Image.Image, config: BookConfig) -> ProcessedPage:
@@ -114,4 +192,9 @@ def process_image(img: Image.Image, config: BookConfig) -> ProcessedPage:
 
     fraction = nonwhite_fraction(page)
 
-    return ProcessedPage(image=page, warnings=warnings, nonwhite_fraction=fraction)
+    return ProcessedPage(
+        image=page,
+        warnings=warnings,
+        nonwhite_fraction=fraction,
+        solid_black_fraction=solid_black_fraction(page),
+    )

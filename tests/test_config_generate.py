@@ -29,7 +29,8 @@ class TestGenerateConfig(unittest.TestCase):
             config = load_config(write_config(tmp))
             self.assertEqual(config.generator_provider, "recraft")
             self.assertEqual(
-                config.generate, {"provider": "recraft", "monochrome": False}
+                config.generate,
+                {"provider": "recraft", "monochrome": False, "no_solid_fills": True},
             )
 
     def test_provider_read_from_book_yaml(self):

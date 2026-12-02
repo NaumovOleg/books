@@ -33,6 +33,18 @@ from src import reporting
 from src import validation as valmod
 
 
+def _resolve_book_dir(book_dir: Path) -> Path:
+    """Resolve a bare book name to books/<name> so books always live there.
+
+    ``my-book`` -> ``books/my-book`` (whether or not it exists yet).
+    An explicit path (``books/my-book``, ``/abs/path``, ``./other``) is
+    honored as given, so books outside books/ still work when named directly.
+    """
+    if not book_dir.is_absolute() and len(book_dir.parts) == 1:
+        return Path("books") / book_dir
+    return book_dir
+
+
 def _ensure_book_dirs(book_dir: Path) -> None:
     for name in ("input", "work", "output", "qa"):
         (book_dir / name).mkdir(parents=True, exist_ok=True)
@@ -61,7 +73,7 @@ def _last_qa_status(book_dir: Path) -> str | None:
 
 
 def cmd_build(args: argparse.Namespace) -> int:
-    book_dir = Path(args.book_dir)
+    book_dir = _resolve_book_dir(Path(args.book_dir))
     _ensure_book_dirs(book_dir)
     config = cfgmod.load_config(book_dir)
 
@@ -264,7 +276,13 @@ def cmd_build(args: argparse.Namespace) -> int:
             src_path.name, result.nonwhite_fraction, config
         )
         issues += blank_issues
-        warnings = list(result.warnings) + [bi.message for bi in blank_issues]
+        solid_issues = valmod.check_solid_fill(
+            src_path.name, result.solid_black_fraction, config
+        )
+        issues += solid_issues
+        warnings = list(result.warnings) + [
+            bi.message for bi in blank_issues + solid_issues
+        ]
 
         manifest_entries.append(
             manifestmod.PageEntry(
@@ -367,7 +385,7 @@ def cmd_build(args: argparse.Namespace) -> int:
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
-    book_dir = Path(args.book_dir)
+    book_dir = _resolve_book_dir(Path(args.book_dir))
     config = cfgmod.load_config(book_dir)
     input_dir = book_dir / "input"
     output_dir = book_dir / "output"
@@ -408,8 +426,11 @@ def cmd_validate(args: argparse.Namespace) -> int:
         issues += valmod.check_source_resolution(
             src_path.name, loaded.width, loaded.height, config
         )
-        fraction = procmod.nonwhite_fraction(loaded.image.convert("RGB"))
+        rgb = loaded.image.convert("RGB")
+        fraction = procmod.nonwhite_fraction(rgb)
         issues += valmod.check_blank_page(src_path.name, fraction, config)
+        solid = procmod.solid_black_fraction(rgb)
+        issues += valmod.check_solid_fill(src_path.name, solid, config)
         loaded.image.close()
 
     issues += valmod.check_page_count(len(source_paths), config)
@@ -465,7 +486,7 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
 
 def cmd_status(args: argparse.Namespace) -> int:
-    book_dir = Path(args.book_dir)
+    book_dir = _resolve_book_dir(Path(args.book_dir))
     config = cfgmod.load_config(book_dir)
     input_dir = book_dir / "input"
     output_dir = book_dir / "output"
@@ -507,7 +528,7 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 
 def cmd_prompts(args: argparse.Namespace) -> int:
-    book_dir = Path(args.book_dir)
+    book_dir = _resolve_book_dir(Path(args.book_dir))
     _ensure_book_dirs(book_dir)
     config = cfgmod.load_config(book_dir)
 
@@ -528,7 +549,7 @@ def cmd_prompts(args: argparse.Namespace) -> int:
 
 
 def cmd_metadata(args: argparse.Namespace) -> int:
-    book_dir = Path(args.book_dir)
+    book_dir = _resolve_book_dir(Path(args.book_dir))
     _ensure_book_dirs(book_dir)
     config = cfgmod.load_config(book_dir)
 
@@ -601,7 +622,7 @@ def _normalize_generated_png(path: Path, input_dir: Path, name: str) -> Path:
 
 
 def cmd_generate(args: argparse.Namespace) -> int:
-    book_dir = Path(args.book_dir)
+    book_dir = _resolve_book_dir(Path(args.book_dir))
     _ensure_book_dirs(book_dir)
     config = cfgmod.load_config(book_dir)
 
@@ -614,6 +635,8 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
     provider = config.generator_provider
     print(f"Provider: {provider} (from book.yaml: generate.provider)")
+    no_solid_fills = bool(config.generate.get("no_solid_fills", True))
+    skip_existing = getattr(args, "skip_existing", True)
     if provider == "recraft":
         settings = recraftmod.settings_from_config(config)
         done = recraftmod.generate_book(
@@ -628,6 +651,8 @@ def cmd_generate(args: argparse.Namespace) -> int:
             aspect_ratio_hint=config.consistency.get("aspect_ratio", ""),
             monochrome=bool(config.generate.get("monochrome", False)),
             monochrome_threshold=int(config.line_art.get("threshold", 170)),
+            no_solid_fills=no_solid_fills,
+            skip_existing=skip_existing,
             **settings,
         )
     else:
@@ -638,6 +663,8 @@ def cmd_generate(args: argparse.Namespace) -> int:
             limit=args.limit,
             include_cover=args.include_cover,
             dry_run=args.dry_run,
+            no_solid_fills=no_solid_fills,
+            skip_existing=skip_existing,
         )
 
     if args.dry_run:
@@ -650,7 +677,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
 
 def cmd_regenerate(args: argparse.Namespace) -> int:
     """Re-generate specific page images (e.g. one drawn incorrectly)."""
-    book_dir = Path(args.book_dir)
+    book_dir = _resolve_book_dir(Path(args.book_dir))
     _ensure_book_dirs(book_dir)
     config = cfgmod.load_config(book_dir)
 
@@ -662,6 +689,7 @@ def cmd_regenerate(args: argparse.Namespace) -> int:
     provider = config.generator_provider
     dry_run = args.dry_run
     input_dir = book_dir / "input"
+    no_solid_fills = bool(config.generate.get("no_solid_fills", True))
     print(f"Provider: {provider} (from book.yaml: generate.provider)")
 
     if provider == "recraft":
@@ -679,6 +707,7 @@ def cmd_regenerate(args: argparse.Namespace) -> int:
                 dry_run=dry_run,
                 monochrome=monochrome,
                 monochrome_threshold=monochrome_threshold,
+                no_solid_fills=no_solid_fills,
                 **settings,
             )
     else:
@@ -686,7 +715,8 @@ def cmd_regenerate(args: argparse.Namespace) -> int:
 
         def generate_one(name: str, prompt: str) -> Path | None:
             return fireflymod.generate_one(
-                name, prompt, input_dir, headers=headers, dry_run=dry_run
+                name, prompt, input_dir, headers=headers, dry_run=dry_run,
+                no_solid_fills=no_solid_fills,
             )
 
     done = 0
@@ -715,7 +745,7 @@ def cmd_firefly(args: argparse.Namespace) -> int:
 
 
 def cmd_clean(args: argparse.Namespace) -> int:
-    book_dir = Path(args.book_dir)
+    book_dir = _resolve_book_dir(Path(args.book_dir))
     for name in ("work", "output", "qa"):
         d = book_dir / name
         shutil.rmtree(d, ignore_errors=True)
@@ -732,6 +762,10 @@ def _add_generation_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--include-cover", action=argparse.BooleanOptionalAction, default=True,
         help="Also generate prompts/cover.md (default: on; pass --no-include-cover to skip)",
+    )
+    parser.add_argument(
+        "--skip-existing", action=argparse.BooleanOptionalAction, default=True,
+        help="Skip pages already in input/ (default: on; pass --no-skip-existing to regenerate all)",
     )
     parser.add_argument("--dry-run", action="store_true", help="Build requests but don't send them")
 

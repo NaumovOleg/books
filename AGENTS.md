@@ -59,6 +59,19 @@ python kdp.py firefly books/<name>    # legacy alias; prefer generate.provider: 
 python -m unittest discover tests     # test suite
 ```
 
+`<book>` may be given either as `books/<name>` or just `<name>`: a bare name
+always resolves to `books/<name>` (whether or not it exists yet), so
+`python kdp.py build my-book` works from the repo root. Pass an explicit path
+(`books/other`, `./elsewhere`, an absolute path) to use a directory outside
+`books/`.
+
+`generate` only sends prompts for pages not already present in `input/`
+(`--no-skip-existing` forces all). It also appends a "line art only, no solid
+black fills" instruction to interior prompts (`generate.no_solid_fills`,
+default on), and `build`/`validate` flag any page with an oversized solid
+black blob (`solid_fill` config, `solid_black_fill` QA issue) so pages stay
+colorable.
+
 ## Skill: generate-page-prompts
 
 `skills/generate-page-prompts.md` is the tool-agnostic recipe (plain

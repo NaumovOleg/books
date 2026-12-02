@@ -3,7 +3,7 @@ import unittest
 from PIL import Image
 
 from src.config import BookConfig
-from src.processing import process_image
+from src.processing import process_image, solid_black_fraction
 
 
 def make_config(**overrides):
@@ -134,6 +134,30 @@ class TestProcessImage(unittest.TestCase):
         src = Image.new("RGB", (500, 500), (255, 255, 255))
         result = process_image(src, config)
         self.assertLess(result.nonwhite_fraction, config.blank_page_min_nonwhite_fraction)
+
+
+class TestSolidBlackFraction(unittest.TestCase):
+    def test_large_filled_blob_detected(self):
+        img = Image.new("L", (400, 400), 255)
+        # Filled black square covering ~25% of the page.
+        for x in range(100, 300):
+            for y in range(100, 300):
+                img.putpixel((x, y), 0)
+        self.assertGreater(solid_black_fraction(img), 0.20)
+
+    def test_thin_outline_not_flagged(self):
+        img = Image.new("L", (400, 400), 255)
+        # Large but hollow rectangle outline (2px thick): low fill ratio.
+        for x in range(50, 350):
+            for t in (50, 51, 348, 349):
+                img.putpixel((x, t), 0)
+        for y in range(50, 350):
+            for t in (50, 51, 348, 349):
+                img.putpixel((t, y), 0)
+        self.assertEqual(solid_black_fraction(img), 0.0)
+
+    def test_blank_page_returns_zero(self):
+        self.assertEqual(solid_black_fraction(Image.new("L", (200, 200), 255)), 0.0)
 
 
 if __name__ == "__main__":

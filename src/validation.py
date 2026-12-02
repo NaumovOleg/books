@@ -92,6 +92,30 @@ def check_blank_page(filename: str, nonwhite_fraction: float, config: BookConfig
     ]
 
 
+def check_solid_fill(
+    filename: str, solid_black_fraction: float, config: BookConfig
+) -> list[Issue]:
+    """Flag a page whose largest solid black blob is too big to be line art.
+
+    Coloring pages must stay colorable: big filled black shapes are a sign the
+    generator ignored the "no solid black fills" instruction. Thin outlines
+    (even large ones) don't trip this — see processing.solid_black_fraction.
+    """
+    threshold = float(config.solid_fill_max_fraction)
+    if threshold <= 0 or solid_black_fraction <= threshold:
+        return []
+    level = "ERROR" if config.solid_fill_action == "fail" else "WARNING"
+    return [
+        Issue(
+            level,
+            "solid_black_fill",
+            f"{filename} has a solid black area covering ~{solid_black_fraction * 100:.1f}% "
+            f"of the page (max {threshold * 100:.0f}%) — regenerate it: coloring "
+            f"pages should be outlines only, not filled black.",
+        )
+    ]
+
+
 def check_source_resolution(
     filename: str, width: int, height: int, config: BookConfig
 ) -> list[Issue]:

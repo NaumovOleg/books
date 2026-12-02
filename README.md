@@ -80,11 +80,14 @@ Skip Steps 2–4 if you already have your own finished images — just put them 
 generate:
   provider: recraft       # or firefly
   monochrome: false       # true = force interior pages to pure black/white
+  no_solid_fills: true    # outlines only; never fill shapes solid black
 ```
 
 No CLI flag selects the provider. `monochrome: true` thresholds every generated
 interior page to black-and-white at download time (the cover stays full color);
-use it when the model adds color despite a "no color" prompt. Recraft needs
+use it when the model adds color despite a "no color" prompt. `no_solid_fills:
+true` appends an explicit "line art only, no solid black fills, white interiors"
+instruction to every interior prompt so pages stay colorable. Recraft needs
 `RECRAFT_API_TOKEN` in `.env`; Firefly needs `FIREFLY_CLIENT_ID` /
 `FIREFLY_CLIENT_SECRET`. Recraft's model, size, style and upscale are set in
 `.env` (see `.env.example`) — not in `book.yaml`.
@@ -96,11 +99,20 @@ python kdp.py generate books/my-book --dry-run --limit 3   # sanity check first
 python kdp.py generate books/my-book                       # full batch
 ```
 
+By default `generate` only sends prompts for pages that aren't already in
+`input/` — re-running it after an interruption or adding new pages never
+re-does finished artwork. Pass `--no-skip-existing` to force every page to be
+regenerated.
+
 If a run is interrupted, resume from the last unfinished page:
 
 ```
 python kdp.py generate books/my-book --start 25
 ```
+
+`build`/`validate` also flag any page whose largest solid black blob is too
+big to be line art (`solid_black_fill` in the QA report) — regenerate those so
+the page stays colorable.
 
 ### Step 5 — Fix a bad page (repeat as needed)
 
@@ -235,7 +247,7 @@ below is a subcommand: `python kdp.py --help` lists them all, and
 | # | Command | What it does | Notes |
 |---|---|---|---|
 | 1 | `python kdp.py prompts <book> [--force]` | Scaffold `prompts/001.md ... NNN.md` and `cover.md` from `book.yaml` | Without `--force`, existing prompts are never overwritten; `--force` also drops numbered files above the new `page_count`. Creates `book.yaml` + folders if missing. |
-| 2 | `python kdp.py generate <book> [--dry-run] [--limit N] [--start N] [--delay S] [--include-cover \| --no-include-cover]` | Send prompts to the provider from `book.yaml`, download into `input/` | Provider/model/style come from `book.yaml`, not flags. `--start` resumes an interrupted run. |
+| 2 | `python kdp.py generate <book> [--dry-run] [--limit N] [--start N] [--delay S] [--include-cover \| --no-include-cover] [--skip-existing \| --no-skip-existing]` | Send prompts to the provider from `book.yaml`, download into `input/` | Provider/model/style come from `book.yaml`, not flags. Already-present pages in `input/` are skipped by default (`--no-skip-existing` forces regeneration). Appends a "no solid black fills" instruction unless disabled. `--start` resumes an interrupted run. |
 | 3 | `python kdp.py regenerate <book> <page...> [--dry-run]` | Re-generate specific images from their prompts, overwriting `input/` | `25` matches `025.md`; `cover` matches `cover.md`. Same settings as `generate`. |
 | 4 | `python kdp.py build <book>` | Full pipeline → `output/interior.pdf`, `output/cover.pdf` (KDP wrap), `cover_front.pdf`, `cover.png`, `interior.zip`, `manifest.json`, `qa/` | Wipes `work/`, `output/`, `qa/` first; never touches `input/`. Exit 0 = PASS/WARNING, 1 = FAILED. |
 | 5 | `python kdp.py validate <book>` | Check source images + existing PDF, no rebuild | Read-only; needs an existing `book.yaml`. |
@@ -462,6 +474,9 @@ line_art:
 blank_page:
   action: warning        # warning | fail
   min_nonwhite_fraction: 0.001
+solid_fill:
+  action: warning        # warning | fail — flags big solid black fills
+  max_fraction: 0.02     # largest allowed black blob (fraction of page)
 source_resolution:
   min_dpi: 200           # effective DPI on the printable area; 0 disables
   action: warning        # warning | fail — flags low-res source images
@@ -471,6 +486,7 @@ output:
 generate:
   provider: recraft      # recraft | firefly — no CLI flag needed
   monochrome: false      # true = pure black/white interiors (cover stays color)
+  no_solid_fills: true   # outlines only; never fill shapes solid black
                          # Recraft model/size/style/upscale live in .env
 kdp:
   paper_type: white   # white | cream | color — drives the cover spine width
