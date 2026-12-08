@@ -52,6 +52,12 @@ DEFAULTS = {
         "unsharp_threshold": 3,
         "upscale_filter": "lanczos",
         "antialias_blur": 0.0,
+        # Hollow out solid-black fills at build time so coloring pages keep
+        # only outlines. Runs on the in-memory page; input/ is untouched.
+        # Both radii are in inches and converted to pixels via the book DPI.
+        "hollow_fills": False,
+        "hollow_fill_in": 0.07,
+        "hollow_outline_in": 0.04,
     },
     "blank_page": {"action": "warning", "min_nonwhite_fraction": 0.001},
     # Coloring pages must be outlines-only. A single near-black blob larger
@@ -224,6 +230,18 @@ line_art:
   unsharp_threshold: 3
   upscale_filter: lanczos
   antialias_blur: 0.0
+
+  # Coloring pages must be outlines only — a shape the AI filled solid black
+  # can't be colored in. hollow_fills: true removes those fills at BUILD time
+  # (it never touches the source files in input/). Only 2D blobs are hollowed,
+  # so ordinary bold strokes survive: a black area must be at least
+  # ~2*hollow_fill_in wide in every direction to count as a fill. The fill is
+  # replaced by an outline hollow_outline_in thick. Both values are in INCHES;
+  # raise hollow_fill_in if bold lines are getting hollowed, lower it to catch
+  # thinner fills; raise hollow_outline_in for a bolder kept outline.
+  hollow_fills: false
+  hollow_fill_in: 0.07
+  hollow_outline_in: 0.04
 
 # What to do with a page that is (almost) entirely blank/white.
 # action: "warning" reports it in qa/report.json but still builds the PDF.
@@ -565,6 +583,17 @@ def load_config(book_dir: Path) -> BookConfig:
     if antialias_blur < 0:
         raise ValueError("line_art.antialias_blur must be a number >= 0")
     cfg["line_art"]["antialias_blur"] = antialias_blur
+
+    cfg["line_art"]["hollow_fills"] = bool(cfg["line_art"].get("hollow_fills", False))
+    for key, default in (("hollow_fill_in", 0.07), ("hollow_outline_in", 0.04)):
+        value = cfg["line_art"].get(key, default)
+        try:
+            value = float(value)
+        except (TypeError, ValueError):
+            raise ValueError(f"line_art.{key} must be a number > 0 (inches)")
+        if value <= 0:
+            raise ValueError(f"line_art.{key} must be a number > 0 (inches)")
+        cfg["line_art"][key] = value
 
     def _pixels_in(value: object, name: str) -> float:
         try:

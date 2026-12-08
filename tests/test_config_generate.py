@@ -127,6 +127,16 @@ class TestGenerateConfig(unittest.TestCase):
             with self.assertRaises(ValueError):
                 load_config(book_dir)
 
+    def test_hollow_fills_defaults_off_and_rejects_nonpositive(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            config = load_config(write_config(tmp))
+            self.assertFalse(config.line_art["hollow_fills"])
+            self.assertEqual(config.line_art["hollow_fill_in"], 0.07)
+            self.assertEqual(config.line_art["hollow_outline_in"], 0.04)
+            book_dir = write_config(tmp, "\nline_art:\n  hollow_fill_in: 0\n")
+            with self.assertRaises(ValueError):
+                load_config(book_dir)
+
     def test_invalid_upscale_filter_rejected(self):
         with tempfile.TemporaryDirectory() as tmp:
             book_dir = write_config(tmp, "\nline_art:\n  upscale_filter: magic\n")

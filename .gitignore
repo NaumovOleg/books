@@ -3,6 +3,7 @@
 __pycache__/
 *.pyc
 books/*/work/
+books/*/input/
 books/*/output/
 books/*/qa/
 *_Store

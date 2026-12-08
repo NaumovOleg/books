@@ -70,7 +70,9 @@ always resolves to `books/<name>` (whether or not it exists yet), so
 black fills" instruction to interior prompts (`generate.no_solid_fills`,
 default on), and `build`/`validate` flag any page with an oversized solid
 black blob (`solid_fill` config, `solid_black_fill` QA issue) so pages stay
-colorable.
+colorable. For pages already filled black, `line_art.hollow_fills` turns those
+fills into outlines at build time via a two-scale morphological opening —
+never editing `input/` — leaving ordinary bold strokes intact.
 
 ## Skill: generate-page-prompts
 

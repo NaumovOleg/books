@@ -3,7 +3,7 @@ import unittest
 from PIL import Image
 
 from src.config import BookConfig
-from src.processing import process_image, solid_black_fraction
+from src.processing import hollow_large_fills, process_image, solid_black_fraction
 
 
 def make_config(**overrides):
@@ -158,6 +158,42 @@ class TestSolidBlackFraction(unittest.TestCase):
 
     def test_blank_page_returns_zero(self):
         self.assertEqual(solid_black_fraction(Image.new("L", (200, 200), 255)), 0.0)
+
+
+class TestHollowLargeFills(unittest.TestCase):
+    def _filled_square(self):
+        img = Image.new("L", (200, 200), 255)
+        for x in range(70, 130):
+            for y in range(70, 130):
+                img.putpixel((x, y), 0)
+        return img
+
+    def test_filled_blob_becomes_hollow_outline(self):
+        out = hollow_large_fills(
+            self._filled_square(), fill_radius=10, outline=5, downscale=1
+        ).convert("L")
+        # Center of the 60px filled square is now white...
+        self.assertEqual(out.getpixel((100, 100)), 255)
+        # ...but a pixel inside the kept border is still black.
+        self.assertEqual(out.getpixel((72, 100)), 0)
+
+    def test_thin_stroke_is_left_untouched(self):
+        img = Image.new("L", (200, 60), 255)
+        for x in range(20, 180):
+            for y in range(27, 33):  # 6px-tall bold stroke
+                img.putpixel((x, y), 0)
+        out = hollow_large_fills(
+            img, fill_radius=10, outline=5, downscale=1
+        ).convert("L")
+        # A stroke narrower than 2*fill_radius must survive completely.
+        self.assertEqual(out.getpixel((100, 28)), 0)
+        self.assertEqual(out.getpixel((100, 30)), 0)
+
+    def test_zero_radius_is_noop(self):
+        out = hollow_large_fills(
+            self._filled_square(), fill_radius=0, outline=5, downscale=1
+        ).convert("L")
+        self.assertEqual(out.getpixel((100, 100)), 0)
 
 
 if __name__ == "__main__":

@@ -114,6 +114,12 @@ python kdp.py generate books/my-book --start 25
 big to be line art (`solid_black_fill` in the QA report) — regenerate those so
 the page stays colorable.
 
+If a page already has shapes the model filled solid black (a hat, scarf or
+mittens a child can't colour), you don't have to regenerate it: enable
+`line_art.hollow_fills` and `build` will turn those fills into outlines in the
+PDF only. It never edits the source images in `input/`. Only thick 2D blobs
+are hollowed, so ordinary bold strokes are left exactly as they are.
+
 ### Step 5 — Fix a bad page (repeat as needed)
 
 If a page or the cover came out wrong, redo **only** that prompt — no need to
@@ -470,6 +476,12 @@ line_art:
   unsharp_threshold: 3
   upscale_filter: lanczos # lanczos | bicubic | nearest
   antialias_blur: 1.0     # 0 = no anti-alias blur
+  # Turn solid-black fills into outlines at BUILD time (source files untouched).
+  # Only fills at least ~2*hollow_fill_in wide are hollowed; bold strokes stay.
+  # Both values are in inches. Raise hollow_fill_in if lines get hollowed.
+  hollow_fills: false
+  hollow_fill_in: 0.07    # min fill width ~0.14in
+  hollow_outline_in: 0.04 # thickness of the outline kept
 
 blank_page:
   action: warning        # warning | fail

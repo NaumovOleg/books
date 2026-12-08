@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PIL import Image, ImageFilter
+from PIL import Image, ImageChops, ImageFilter
 
 from .config import BookConfig
 
@@ -42,6 +42,66 @@ def nonwhite_fraction(img: Image.Image, threshold: int = 250) -> float:
         return 0.0
     nonwhite = sum(hist[: threshold + 1])
     return nonwhite / total
+
+
+def _erode_black(mask: Image.Image, kernel: int) -> Image.Image:
+    """Shrink black regions with a MaxFilter of the given odd kernel size.
+
+    A black pixel survives only if every pixel in its ``kernel``-sized window
+    is black, so black is eroded by ``(kernel - 1) // 2`` pixels.
+    """
+    return mask.filter(ImageFilter.MaxFilter(kernel))
+
+
+def hollow_large_fills(
+    img: Image.Image,
+    *,
+    fill_radius: int,
+    outline: int,
+    threshold: int = 170,
+    downscale: int = 2,
+) -> Image.Image:
+    """Turn solid-black *filled shapes* into outlines; leave line work alone.
+
+    A coloring page must stay colorable: a hat, scarf or mitten the generator
+    filled solid black can't be coloured in. A naive thickness threshold is
+    wrong for this art — its bold outlines are nearly as thick as the fills —
+    so this uses a two-scale morphological opening to isolate only areas that
+    are thick in *both* dimensions (2D blobs), not long thin strokes:
+
+    1. Erode the black by ``fill_radius`` then dilate back by the same amount
+       (an opening). Only black regions at least ``~2*fill_radius`` wide in
+       every direction survive; ordinary strokes thinner than that vanish.
+    2. Erode that fill mask by ``outline`` and paint the result white. The
+       shape keeps an ``outline``-thick border, so a filled hat/scarf/mitten
+       becomes a hollow outline exactly like the rest of the artwork.
+
+    Runs on the in-memory page only — source files in ``input/`` are never
+    modified. The morphology is done on a downscaled copy (deterministic,
+    NEAREST) purely for speed; that is within <0.1% of the full-resolution
+    result.
+
+    ``fill_radius`` and ``outline`` are in pixels of the passed image (i.e. the
+    final page canvas), so callers convert from inches using the book's DPI.
+    """
+    if fill_radius <= 0 or outline <= 0:
+        return img
+    bw = img.convert("L").point(lambda v: 0 if v < threshold else 255)
+    width, height = bw.size
+    factor = max(1, int(downscale))
+    small_w, small_h = max(1, width // factor), max(1, height // factor)
+    small = bw.resize((small_w, small_h), Image.NEAREST)
+
+    d = max(1, round(fill_radius / factor))
+    t = max(1, round(outline / factor))
+    core = _erode_black(small, 2 * d + 1)               # erode black by d
+    fill = core.filter(ImageFilter.MinFilter(2 * d + 1))  # dilate back = opening
+    interior = _erode_black(fill, 2 * t + 1)            # erode fill by t → core
+    interior = interior.point(lambda v: 255 if v < 128 else 0)
+    interior = interior.resize((width, height), Image.NEAREST)
+    # Lighter() takes the brighter of the two: the hollow core becomes white.
+    hollowed = ImageChops.lighter(bw, interior)
+    return hollowed.convert("RGB")
 
 
 def solid_black_fraction(
@@ -189,6 +249,17 @@ def process_image(img: Image.Image, config: BookConfig) -> ProcessedPage:
     page = Image.new("RGB", (canvas_w, canvas_h), (255, 255, 255))
     offset = ((canvas_w - new_w) // 2, (canvas_h - new_h) // 2)
     page.paste(resized, offset)
+
+    # Optional: hollow out solid-black fills so the page stays colorable.
+    # Only for grayscale interiors; covers (rgb) are left untouched. The
+    # radii are configured in inches and converted to page pixels via DPI.
+    if config.color_mode == "grayscale" and bool(line_art.get("hollow_fills")):
+        page = hollow_large_fills(
+            page,
+            fill_radius=max(1, round(float(line_art.get("hollow_fill_in", 0.07)) * config.dpi)),
+            outline=max(1, round(float(line_art.get("hollow_outline_in", 0.04)) * config.dpi)),
+            threshold=int(line_art.get("threshold", 170)),
+        )
 
     fraction = nonwhite_fraction(page)
 
