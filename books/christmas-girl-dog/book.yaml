@@ -44,6 +44,7 @@ cover_spine_in: 0.0
 
 # Crisp black/white line art: threshold + light sharpen after Recraft upscale.
 line_art:
+ 
   enhance: true
   threshold: 170
   unsharp_radius: 0.6
@@ -51,11 +52,18 @@ line_art:
   unsharp_threshold: 3
   upscale_filter: lanczos
   antialias_blur: 1.0
+  solid_fill_max_fraction: 0.3
   # Remove solid-black fills (hat/scarf/mittens) at build time; keep outlines.
   # Only 2D filled blobs are hollowed; bold strokes are left untouched.
   hollow_fills: true
-  hollow_fill_in: 0.07    # min fill width ~0.14in; thinner strokes untouched
-  hollow_outline_in: 0.04 # thickness of the outline kept after hollowing
+  hollow_fill_in: 0.07 # min fill width ~0.14in; thinner strokes untouched
+  hollow_outline_in: 0.035 # thickness of the outline kept after hollowing
+  antialias_blur: 0.0
+  downscale: 1
+  unsharp_radius: 1.0         # Радиус UnsharpMask.
+  unsharp_percent: 150        # Сила усиления (проценты).
+  unsharp_threshold: 3        # Порог UnsharpMask (игнорируем слабые переходы).
+  upscale_filter: lanczos 
 
 blank_page:
   action: warning

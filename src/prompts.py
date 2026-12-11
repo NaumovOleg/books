@@ -1,5 +1,5 @@
 """Deterministic per-page image-generation prompt scaffolding.
-
+ 
 Reads title/description/style/consistency/page_count from a book's config
 and writes one prompt file per page into <book>/prompts/. No AI calls: each
 file's entire content is a ready-to-paste-into-another-AI prompt with a
@@ -13,6 +13,39 @@ import re
 from pathlib import Path
 
 from .config import BookConfig
+
+# ----------------------------------------------------------------------
+# Monochrome sanitization
+# ----------------------------------------------------------------------
+# Keywords that indicate a monochrome style. If any of these appear in the
+# `style` field, or if the book's `color_mode` is "grayscale", we strip color
+# adjectives from the description to avoid contradictory prompts (e.g.
+# "green scarf" when style is black-and-white line art).
+_MONOCHROME_STYLE_INDICATORS = [
+    "black-and-white",
+    "line art",
+    "no color",
+    "grayscale",
+    "monochrome",
+]
+
+def _sanitize_monochrome(text: str, style: str, color_mode: str) -> str:
+    """Remove color words from `text` when `style` or `color_mode` indicate
+    monochrome. Returns the sanitized string."""
+    if not (style or color_mode):
+        return text
+
+    is_monochrome = any(indicator in style.lower() for indicator in _MONOCHROME_STYLE_INDICATORS) or color_mode == "grayscale"
+    if not is_monochrome:
+        return text
+
+    # Remove common color words (case-insensitive). Keep "white" if you wish,
+    # but for coloring books we typically want to strip all color references.
+    color_pattern = r"\b(red|green|blue|yellow|orange|purple|pink|brown|gray|grey|black|white)\b"
+    sanitized = re.sub(color_pattern, "", text, flags=re.I)
+    # Clean up extra whitespace
+    sanitized = re.sub(r"\s+", " ", sanitized).strip()
+    return sanitized
 
 _NUMBERED_PROMPT = re.compile(r"^(\d+)\.md$")
 
@@ -134,6 +167,11 @@ def generate_prompts(book_dir: Path, config: BookConfig, force: bool = False) ->
 
     created = skipped = 0
 
+    # Sanitize description (and title) for monochrome styles to avoid contradictory
+    # color references (e.g., "green scarf" when style is black-and-white line art).
+    description = _sanitize_monochrome(config.description, config.style, config.color_mode)
+    title = _sanitize_monochrome(config.title, config.style, config.color_mode)
+
     for i in range(1, total + 1):
         path = prompts_dir / f"{i:0{digits}d}.md"
         if path.exists() and not force:
@@ -141,7 +179,7 @@ def generate_prompts(book_dir: Path, config: BookConfig, force: bool = False) ->
             continue
         path.write_text(
             render_prompt(
-                config.title, config.description, config.style, consistency, config.prompt_max_chars
+                title, description, config.style, consistency, config.prompt_max_chars
             ),
             encoding="utf-8",
         )
