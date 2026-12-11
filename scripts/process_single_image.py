@@ -76,12 +76,8 @@ def main():
         print(f"❌ Book directory not found: {book_dir}")
         sys.exit(1)
 
-    # Загружаем конфигурацию книги
+    # Загружаем конфигурацию книги (мерж с дефолтами делает load_config)
     config = load_book_config(book_dir)
-
-    # Если включена обработка hollow‑fills, гарантируем, что downscale = 1 (полное разрешение)
-    if config.line_art.get("hollow_fills"):
-        config.line_art["downscale"] = 1
 
     # Открываем изображение
     try:

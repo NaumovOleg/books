@@ -29,8 +29,8 @@ consistency:
 
 dpi: 300
 page_count:
-  min: 40
-  max: 40
+  min: 100
+  max: 100
 background: white
 color_mode: grayscale
 image_fit: contain
@@ -41,21 +41,24 @@ image_fit: contain
 safe_margin_in: 0.25
 extra_safe_margin_in: 0.05
 cover_bleed_in: 0.125
-cover_back: ""        # нет задней обложки — делаем белую
-cover_spine_in: 0.0   # 0 = посчитать из kdp.paper_type и числа страниц
+cover_back: "" # нет задней обложки — делаем белую
+cover_spine_in: 0.0 # 0 = посчитать из kdp.paper_type и числа страниц
 
-# Generation uses the cheap Recraft combo from .env: 1K (896x1216) followed
-# by Recraft's crisp upscale to ~3018x4096 (~377 DPI on the printable area).
-# Snap the black-and-white line edges to pure black/white before scaling so
-# they print crisp instead of blurry (removes blur, does not add new detail).
 line_art:
   enhance: true
   threshold: 170
-  unsharp_radius: 0.6
-  unsharp_percent: 60
-  unsharp_threshold: 3
   upscale_filter: lanczos
-  antialias_blur: 1.0   # убирает ступеньки после порога, линии остаются тёмными
+  solid_fill_max_fraction: 0.3
+  # Remove solid-black fills (hat/scarf/mittens) at build time; keep outlines.
+  # Only 2D filled blobs are hollowed; bold strokes are left untouched.
+  hollow_fills: true
+  hollow_fill_in: 0.05 # min fill width ~0.14in; thinner strokes untouched
+  hollow_outline_in: 0.035 # thickness of the outline kept after hollowing
+  antialias_blur: 1.5
+  downscale: 1.5
+  unsharp_radius: 1.0 # Радиус UnsharpMask.
+  unsharp_percent: 150 # Сила усиления (проценты).
+  unsharp_threshold: 3 # Порог UnsharpMask (игнорируем слабые переходы).
 
 blank_page:
   action: warning
@@ -78,7 +81,7 @@ cover_text:
   enabled: true
   title: ""
   subtitle: ""
-  author: false   # не показывать имя автора на обложке
+  author: false # не показывать имя автора на обложке
   font: ""
   size: 170
   position: top
@@ -88,7 +91,7 @@ cover_text:
 
 kdp:
   language: english
-  paper_type: white   # 40 pages × 0.002252 in = 0.09 in spine → cover 17.34×11.25
+  paper_type: white 
 
   subtitle: "Bold & Easy Relaxing Scenes of Cakes, Bread, Coffee, and Sweet Treats for Adults and Teens"
 
@@ -144,3 +147,10 @@ kdp:
 
   low_content_book: false
   large_print: false
+
+
+generate:
+  provider: recraft
+  monochrome: true
+  # Keep pages colorable: outlines only, never solid black fills.
+  no_solid_fills: true
