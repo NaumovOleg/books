@@ -58,6 +58,9 @@ DEFAULTS = {
         "hollow_fills": False,
         "hollow_fill_in": 0.07,
         "hollow_outline_in": 0.04,
+        # Require closed outlines — no gaps in linework, so the page stays
+        # colorable (paint won't leak through an open contour).
+        "closed_outlines": True,
     },
     "blank_page": {"action": "warning", "min_nonwhite_fraction": 0.001},
     # Coloring pages must be outlines-only. A single near-black blob larger
@@ -82,6 +85,10 @@ DEFAULTS = {
         # Append an explicit "no solid black fills" instruction to prompts
         # at generation time. Keeps line art colorable (outlines only).
         "no_solid_fills": True,
+        # Prompt quality controls — added to every scaffolded page prompt.
+        "prompt_anatomy_guardrails": True,   # correct anatomy: two hands, proper fingers, no extra limbs
+        "prompt_quality_boost": True,        # quality keywords: clean bold closed outlines, crisp line art
+        "prompt_negative": "",               # optional negative prompt (generators that support it)
     },
     # Text drawn onto output/cover.png at build time. Image generators are
     # unreliable at spelling, so the title is added programmatically instead.
@@ -273,6 +280,10 @@ class BookConfig:
     kdp: dict = field(default_factory=dict)
     generate: dict = field(default_factory=dict)
     cover_text: dict = field(default_factory=dict)
+    # Prompt quality defaults (overridden by book.yaml's generate.*).
+    prompt_anatomy_guardrails: bool = True
+    prompt_quality_boost: bool = True
+    prompt_negative: str = ""
     raw: dict = field(default_factory=dict)
 
     @property
@@ -507,6 +518,11 @@ def load_config(book_dir: Path) -> BookConfig:
         kdp=cfg.get("kdp") or {},
         generate=cfg["generate"],
         cover_text=cfg["cover_text"],
+        prompt_anatomy_guardrails=bool(
+            cfg["generate"].get("prompt_anatomy_guardrails", True)
+        ),
+        prompt_quality_boost=bool(cfg["generate"].get("prompt_quality_boost", True)),
+        prompt_negative=str(cfg["generate"].get("prompt_negative") or ""),
         raw=cfg,
     )
 

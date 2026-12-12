@@ -31,6 +31,18 @@ def make_config(**overrides):
         blank_page_min_nonwhite_fraction=0.001,
         output_pdf=True,
         output_zip=True,
+        line_art={"closed_outlines": True},
+        generate={
+            "provider": "recraft",
+            "monochrome": False,
+            "no_solid_fills": True,
+            "prompt_anatomy_guardrails": True,
+            "prompt_quality_boost": True,
+            "prompt_negative": "",
+        },
+        prompt_anatomy_guardrails=True,
+        prompt_quality_boost=True,
+        prompt_negative="",
     )
     defaults.update(overrides)
     return BookConfig(**defaults)
@@ -187,6 +199,77 @@ class TestPrompts(unittest.TestCase):
         long_style = "Very detailed style descriptor. " * 40
         text = render_prompt("Cats", "A short theme", long_style, max_chars=400)
         self.assertIn("Theme: A short theme.", text)
+
+    def test_anatomy_guardrails_included_by_default(self):
+        text = render_prompt("Cats", "Kawaii cats", "Line art.", max_chars=2000)
+        self.assertIn("Anatomy:", text)
+        self.assertIn("exactly two hands", text)
+        self.assertIn("no extra limbs", text)
+        self.assertIn("no distorted faces", text)
+
+    def test_anatomy_guardrails_omitted_when_disabled(self):
+        text = render_prompt(
+            "Cats", "Kawaii cats", "Line art.", max_chars=2000,
+            anatomy_guardrails=False,
+        )
+        self.assertNotIn("Anatomy:", text)
+
+    def test_fills_section_says_outlines_only_when_no_solid_fills(self):
+        text = render_prompt(
+            "Cats", "Kawaii cats", "Line art.", max_chars=2000,
+            no_solid_fills=True,
+        )
+        self.assertIn("Fills:", text)
+        self.assertIn("outlines only", text)
+        self.assertIn("no solid black fills", text)
+
+    def test_fills_section_allows_fills_when_disabled(self):
+        text = render_prompt(
+            "Cats", "Kawaii cats", "Line art.", max_chars=2000,
+            no_solid_fills=False,
+        )
+        self.assertIn("Fills:", text)
+        self.assertIn("filled areas allowed", text)
+
+    def test_color_section_grayscale(self):
+        text = render_prompt(
+            "Cats", "Kawaii cats", "Line art.", max_chars=2000,
+            color_mode="grayscale",
+        )
+        self.assertIn("Color:", text)
+        self.assertIn("black-and-white line art only", text)
+
+    def test_color_section_rgb(self):
+        text = render_prompt(
+            "Cats", "Kawaii cats", "Line art.", max_chars=2000,
+            color_mode="rgb",
+        )
+        self.assertIn("Color:", text)
+        self.assertIn("full color illustration", text)
+
+    def test_negative_section_present(self):
+        text = render_prompt("Cats", "Kawaii cats", "Line art.", max_chars=2000)
+        self.assertIn("Negative:", text)
+        self.assertIn("no text", text)
+        self.assertIn("no watermark", text)
+
+    def test_technical_section_includes_closed_outlines(self):
+        text = render_prompt(
+            "Cats", "Kawaii cats", "Line art.", max_chars=2000,
+            closed_outlines=True,
+        )
+        self.assertIn("Technical:", text)
+        self.assertIn("no gaps in linework", text)
+
+    def test_critical_sections_come_before_consistency(self):
+        text = render_prompt(
+            "Cats", "Kawaii cats", "Line art.",
+            {"character_style": "same cat", "line_style": "bold"},
+            max_chars=2000,
+        )
+        anatomy_idx = text.find("Anatomy:")
+        character_idx = text.find("Character style:")
+        self.assertGreater(character_idx, anatomy_idx)
 
     def test_max_chars_zero_disables_cap(self):
         long_style = "Very detailed style descriptor. " * 40

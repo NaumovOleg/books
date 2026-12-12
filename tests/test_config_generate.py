@@ -30,7 +30,14 @@ class TestGenerateConfig(unittest.TestCase):
             self.assertEqual(config.generator_provider, "recraft")
             self.assertEqual(
                 config.generate,
-                {"provider": "recraft", "monochrome": False, "no_solid_fills": True},
+                {
+                    "provider": "recraft",
+                    "monochrome": False,
+                    "no_solid_fills": True,
+                    "prompt_anatomy_guardrails": True,
+                    "prompt_quality_boost": True,
+                    "prompt_negative": "",
+                },
             )
 
     def test_provider_read_from_book_yaml(self):

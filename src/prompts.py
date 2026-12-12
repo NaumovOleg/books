@@ -1,11 +1,21 @@
 """Deterministic per-page image-generation prompt scaffolding.
- 
+
 Reads title/description/style/consistency/page_count from a book's config
 and writes one prompt file per page into <book>/prompts/. No AI calls: each
 file's entire content is a ready-to-paste-into-another-AI prompt with a
 [SUBJECT] placeholder for a human (or an AI coding agent, per
 skills/generate-page-prompts.md) to replace with page-specific content —
 no headers, no comments, nothing but the prompt text itself.
+
+Prompt quality is driven by book.yaml options:
+  * generate.prompt_anatomy_guardrails  — correct anatomy (two hands, proper
+    fingers/toes, no extra limbs, no distorted faces) to prevent artifacts.
+  * generate.prompt_quality_boost       — quality keywords (clean bold closed
+    outlines, crisp line art, etc.).
+  * generate.prompt_negative            — optional negative prompt text.
+  * generate.no_solid_fills             — outlines only, no solid black fills.
+  * generate.monochrome / color_mode    — black-and-white vs full color.
+  * line_art.closed_outlines            — require closed outlines (no gaps).
 """
 from __future__ import annotations
 
@@ -83,8 +93,8 @@ def _fit_to_budget(prefix: str, body: str, max_chars: int) -> str:
     """prefix + body, trimmed to fit max_chars total (0 disables the cap),
     with headroom reserved for the final [SUBJECT] text. Trims from the end
     of body at a word boundary — body's labels are ordered
-    least-essential-last (Style last), so this drops the generic style
-    boilerplate before ever touching the subject or theme."""
+    least-essential-last (Style, Negative go last), so this drops the
+    generic style boilerplate before ever touching the subject or theme."""
     if not max_chars:
         return f"{prefix}{body}\n"
     budget = max(max_chars - len(prefix) - _SUBJECT_LENGTH_RESERVE - 1, 0)  # -1 for the trailing newline
@@ -96,24 +106,106 @@ def _fit_to_budget(prefix: str, body: str, max_chars: int) -> str:
     return f"{prefix}{body}\n"
 
 
+# ----------------------------------------------------------------------
+# Prompt body sections
+# ----------------------------------------------------------------------
+
+def _technical_section(quality_boost: bool, closed_outlines: bool) -> str:
+    """Technical line-art requirements for coloring pages."""
+    parts: list[str] = []
+    if quality_boost:
+        parts.append("clean bold closed outlines")
+    if closed_outlines:
+        parts.append("no gaps in linework")
+    parts.append("pure white background")
+    parts.append("centered composition")
+    parts.append("coloring book page")
+    parts.append("kid-friendly")
+    return ", ".join(parts) + "."
+
+
+def _anatomy_section() -> str:
+    """Anatomy guardrails to prevent artifacts like extra hands or fingers."""
+    return (
+        "correct anatomy — exactly two hands, proper fingers and toes, "
+        "no extra limbs, no distorted faces, no merged body parts."
+    )
+
+
+def _fills_section(no_solid_fills: bool) -> str:
+    """Fill rules — depends on whether solid black fills are enabled."""
+    if no_solid_fills:
+        return "outlines only — no solid black fills, no silhouettes; all interiors stay white and colorable."
+    return "filled areas allowed; black shapes and silhouettes permitted."
+
+
+def _color_section(color_mode: str) -> str:
+    """Color rules — depends on the book's color_mode."""
+    if color_mode == "grayscale":
+        return "black-and-white line art only — no color, no gradients, no shading."
+    return "full color illustration."
+
+
+def _negative_section() -> str:
+    """Things that must never appear in a coloring-page image."""
+    return "no text, no watermark, no signature, no logo, no frame, no border."
+
+
 def render_prompt(
     title: str,
     description: str,
     style: str,
     consistency: dict | None = None,
     max_chars: int = 1000,
+    *,
+    anatomy_guardrails: bool = True,
+    quality_boost: bool = True,
+    negative_prompt: str = "",
+    no_solid_fills: bool = True,
+    color_mode: str = "grayscale",
+    closed_outlines: bool = True,
 ) -> str:
+    """Render one scaffolded page prompt with a [SUBJECT] placeholder.
+
+    The body is ordered least-essential-last so trimming (when over
+    max_chars) drops the generic Style/Negative boilerplate before the
+    subject or theme.
+    """
     consistency = consistency or {}
     theme = description.strip() or title
-    body = _labeled([
+
+    # Order matters: _fit_to_budget trims from the END of body, so the most
+    # important quality constraints (Theme, Style, Technical, Anatomy, Fills,
+    # Color, Negative) come FIRST, and the least-essential consistency hints
+    # come LAST — they get trimmed first when a prompt is over the cap.
+    pairs: list[tuple[str, str]] = [
         ("Theme", theme),
-        ("Character style", consistency.get("character_style", "")),
-        ("Line style", consistency.get("line_style", "")),
-        ("Complexity", consistency.get("complexity", "")),
-        ("Target audience", consistency.get("target_age", "")),
-        ("Aspect ratio", consistency.get("aspect_ratio", "")),
         ("Style", style),
-    ])
+        ("Technical", _technical_section(quality_boost=quality_boost, closed_outlines=closed_outlines)),
+    ]
+
+    if anatomy_guardrails:
+        pairs.append(("Anatomy", _anatomy_section()))
+    pairs.append(("Fills", _fills_section(no_solid_fills)))
+    pairs.append(("Color", _color_section(color_mode)))
+    pairs.append(("Negative", _negative_section()))
+
+    if negative_prompt:
+        pairs.append(("Negative prompt", negative_prompt))
+
+    # Least essential — trimmed first if over budget.
+    for label, key in (
+        ("Character style", "character_style"),
+        ("Line style", "line_style"),
+        ("Complexity", "complexity"),
+        ("Target audience", "target_age"),
+        ("Aspect ratio", "aspect_ratio"),
+    ):
+        value = consistency.get(key, "")
+        if value:
+            pairs.append((label, value))
+
+    body = _labeled(pairs)
     prefix = "[SUBJECT — a specific scene or character idea for this page].\n"
     return _fit_to_budget(prefix, body, max_chars)
 
@@ -124,20 +216,47 @@ def render_cover_prompt(
     cover_style: str,
     consistency: dict | None = None,
     max_chars: int = 1000,
+    *,
+    anatomy_guardrails: bool = True,
+    quality_boost: bool = True,
+    negative_prompt: str = "",
 ) -> str:
+    """Render the front-cover scaffolded prompt.
+
+    Covers are full color and more polished than interior pages. The title is
+    drawn on by kdp.py build (see src/cover.py), so the artwork must leave
+    room for it and must never try to spell words.
+    """
     consistency = consistency or {}
     theme = description.strip() or title
-    body = _labeled([
+
+    # Order matters: most important constraints first, least essential last.
+    pairs: list[tuple[str, str]] = [
         ("Theme", theme),
-        ("Character style", consistency.get("character_style", "")),
-        ("Complexity", consistency.get("complexity", "")),
-        ("Target audience", consistency.get("target_age", "")),
-        ("Aspect ratio", consistency.get("aspect_ratio", "")),
-        # The title is drawn on by kdp.py build (see src/cover.py), so the
-        # artwork must leave room for it and must never try to spell words.
-        ("Layout", "keep the top area clear and uncluttered for the book title to be added later; no words, letters or numbers anywhere in the artwork"),
         ("Style", cover_style),
-    ])
+        ("Technical", "polished full-color children's book cover illustration, inviting, sellable at thumbnail size, centered main character(s)."),
+    ]
+
+    if anatomy_guardrails:
+        pairs.append(("Anatomy", _anatomy_section()))
+    pairs.append(("Layout", "keep the top area clear and uncluttered for the book title to be added later; no words, letters or numbers anywhere in the artwork"))
+    pairs.append(("Negative", _negative_section()))
+
+    if negative_prompt:
+        pairs.append(("Negative prompt", negative_prompt))
+
+    # Least essential — trimmed first if over budget.
+    for label, key in (
+        ("Character style", "character_style"),
+        ("Complexity", "complexity"),
+        ("Target audience", "target_age"),
+        ("Aspect ratio", "aspect_ratio"),
+    ):
+        value = consistency.get(key, "")
+        if value:
+            pairs.append((label, value))
+
+    body = _labeled(pairs)
     prefix = (
         "[SUBJECT — a front-cover illustration concept: the book's main "
         "character(s) and theme, composed for a book cover].\n"
@@ -172,6 +291,13 @@ def generate_prompts(book_dir: Path, config: BookConfig, force: bool = False) ->
     description = _sanitize_monochrome(config.description, config.style, config.color_mode)
     title = _sanitize_monochrome(config.title, config.style, config.color_mode)
 
+    # Prompt-quality flags from book.yaml (generate.*).
+    anatomy_guardrails = bool(config.prompt_anatomy_guardrails)
+    quality_boost = bool(config.prompt_quality_boost)
+    negative_prompt = str(config.prompt_negative)
+    no_solid_fills = bool(config.generate.get("no_solid_fills", True))
+    closed_outlines = bool(config.line_art.get("closed_outlines", True))
+
     for i in range(1, total + 1):
         path = prompts_dir / f"{i:0{digits}d}.md"
         if path.exists() and not force:
@@ -179,7 +305,17 @@ def generate_prompts(book_dir: Path, config: BookConfig, force: bool = False) ->
             continue
         path.write_text(
             render_prompt(
-                title, description, config.style, consistency, config.prompt_max_chars
+                title,
+                description,
+                config.style,
+                consistency,
+                config.prompt_max_chars,
+                anatomy_guardrails=anatomy_guardrails,
+                quality_boost=quality_boost,
+                negative_prompt=negative_prompt,
+                no_solid_fills=no_solid_fills,
+                color_mode=config.color_mode,
+                closed_outlines=closed_outlines,
             ),
             encoding="utf-8",
         )
@@ -202,9 +338,20 @@ def generate_cover_prompt(book_dir: Path, config: BookConfig, force: bool = Fals
         return "skipped"
 
     consistency = _resolved_consistency(config)
+    anatomy_guardrails = bool(config.prompt_anatomy_guardrails)
+    quality_boost = bool(config.prompt_quality_boost)
+    negative_prompt = str(config.prompt_negative)
+
     path.write_text(
         render_cover_prompt(
-            config.title, config.description, config.cover_style, consistency, config.prompt_max_chars
+            config.title,
+            config.description,
+            config.cover_style,
+            consistency,
+            config.prompt_max_chars,
+            anatomy_guardrails=anatomy_guardrails,
+            quality_boost=quality_boost,
+            negative_prompt=negative_prompt,
         ),
         encoding="utf-8",
     )
@@ -225,23 +372,36 @@ def generate_cover_back_prompt(book_dir: Path, config: BookConfig, force: bool =
         return "skipped"
 
     consistency = _resolved_consistency(config)
-    # Build a back-cover prompt: similar to front but without title space
-    # and with the layout instruction adapted for the back cover.
-    # Note: No [SUBJECT prefix - the recraft module checks for it and skips
-    # prompts that contain it as a placeholder indicator.
     theme = (config.description or config.title).strip()
-    body = _labeled([
+    anatomy_guardrails = bool(config.prompt_anatomy_guardrails)
+    quality_boost = bool(config.prompt_quality_boost)
+    negative_prompt = str(config.prompt_negative)
+
+    # Order matters: most important constraints first, least essential last.
+    parts: list[tuple[str, str]] = [
         ("Theme", theme),
-        ("Character style", consistency.get("character_style", "")),
-        ("Complexity", consistency.get("complexity", "")),
-        ("Target audience", consistency.get("target_age", "")),
-        ("Aspect ratio", consistency.get("aspect_ratio", "")),
-        ("Layout", "keep the artwork full-bleed to the edges; no words, letters or numbers anywhere"),
         ("Style", config.cover_style),
-    ])
-    # Write the body directly - no [SUBJECT] prefix since the recraft module
-    # checks for "[SUBJECT" in the prompt and skips prompts that contain it.
-    return path.write_text(
-        body + "\n",
-        encoding="utf-8",
-    )
+        ("Technical", "polished full-color children's book cover illustration, full-bleed to the edges, inviting, sellable at thumbnail size."),
+    ]
+
+    if anatomy_guardrails:
+        parts.append(("Anatomy", _anatomy_section()))
+    parts.append(("Layout", "keep the artwork full-bleed to the edges; no words, letters or numbers anywhere"))
+    parts.append(("Negative", _negative_section()))
+
+    if negative_prompt:
+        parts.append(("Negative prompt", negative_prompt))
+
+    # Least essential — trimmed first if over budget.
+    for label, key in (
+        ("Character style", "character_style"),
+        ("Complexity", "complexity"),
+        ("Target audience", "target_age"),
+        ("Aspect ratio", "aspect_ratio"),
+    ):
+        value = consistency.get(key, "")
+        if value:
+            parts.append((label, value))
+
+    body = _labeled(parts)
+    return path.write_text(body + "\n", encoding="utf-8")

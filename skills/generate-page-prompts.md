@@ -41,10 +41,55 @@ or fill in prompts for a book under `books/`.
   invent values for them yourself; ask what the user wants.
 - `prompt_max_chars` in `book.yaml` (default 1000) caps the generated
   prompt's length — many image-generation tools reject longer prompts.
-  Long `description`/`style` text gets trimmed from the end (the generic
-  `Style:` boilerplate goes first) to fit. If the user's tool rejects a
-  prompt as too long even so, lower this number in `book.yaml` and rerun
-  with `--force`, don't hand-edit the generated files to shorten them.
+  Long text gets trimmed from the end; the **least-essential consistency
+  hints are trimmed first**, while the critical quality sections
+  (Theme, Style, Technical, Anatomy, Fills, Color, Negative) are kept.
+  If the user's tool rejects a prompt as too long even so, lower this
+  number in `book.yaml` and rerun with `--force`, don't hand-edit the
+  generated files to shorten them.
+
+## Prompt quality options (book.yaml `generate:`)
+
+These options control what goes into every scaffolded page prompt. They live
+in `book.yaml`'s `generate:` section (inherited from `config/defaults.yaml`):
+
+| Option | Default | What it does |
+|--------|---------|--------------|
+| `generate.prompt_anatomy_guardrails` | `true` | Adds anatomy constraints: exactly two hands, proper fingers/toes, no extra limbs, no distorted faces. Prevents artifacts like three-handed characters. |
+| `generate.prompt_quality_boost` | `true` | Adds quality keywords: clean bold closed outlines, crisp line art, etc. |
+| `generate.prompt_negative` | `""` | Optional negative-prompt text (for generators that support it). |
+| `generate.no_solid_fills` | `true` | When true, prompt says "outlines only — no solid black fills"; when false, fills are allowed. |
+| `generate.monochrome` / `color_mode` | `grayscale` | Controls the Color section: black-and-white only vs full color. |
+
+And `line_art.closed_outlines` (default `true`) adds "no gaps in linework"
+to the Technical section so paint won't leak through open contours.
+
+## Prompt format
+
+Each scaffolded file contains labeled sections, one per line:
+
+```
+[SUBJECT — a specific scene or character idea for this page].
+Theme: <description>.
+Style: <style from book.yaml>.
+Technical: clean bold closed outlines, no gaps in linework, pure white background, centered composition, coloring book page, kid-friendly.
+Anatomy: correct anatomy — exactly two hands, proper fingers and toes, no extra limbs, no distorted faces, no merged body parts.
+Fills: outlines only — no solid black fills, no silhouettes; all interiors stay white and colorable.
+Color: black-and-white line art only — no color, no gradients, no shading.
+Negative: no text, no watermark, no signature, no logo, no frame, no border.
+Character style: <consistency.character_style>.
+Line style: <consistency.line_style>.
+Complexity: <consistency.complexity>.
+Target audience: <consistency.target_age>.
+Aspect ratio: <consistency.aspect_ratio>.
+```
+
+Blank `consistency` fields are omitted. `aspect_ratio` auto-derives from
+`trim_size` when blank (e.g. `8.5:11 portrait`).
+
+If `generate.no_solid_fills` is `false`, the Fills line instead says
+"filled areas allowed; black shapes and silhouettes permitted."
+If `color_mode` is `rgb`, the Color line says "full color illustration."
 
 ## Steps
 
@@ -55,22 +100,9 @@ or fill in prompts for a book under `books/`.
    ```
 
    This creates `<book_dir>/prompts/001.md ... NNN.md`, one file per page
-   (`page_count.max` of them). Each file's entire content is one line —
-   the ready-to-paste prompt itself, nothing else (no headers, no HTML
-   comments, no "Prompt:" label), with every non-blank `book.yaml` field
-   labeled:
-
-   ```
-   [SUBJECT — a specific scene or character idea for this page]. Theme: <description>. Character style: <consistency.character_style>. Line style: <consistency.line_style>. Complexity: <consistency.complexity>. Target audience: <consistency.target_age>. Aspect ratio: <consistency.aspect_ratio>. Style: <style>.
-   ```
-
-   Any `consistency` field left blank in `book.yaml` is simply omitted from
-   this line — `aspect_ratio` is the one exception, auto-derived from
-   `trim_size` when blank (e.g. `8.5:11 portrait`). The whole line is
-   trimmed to fit `prompt_max_chars` (default 1000), with headroom already
-   reserved for the `[SUBJECT]` text you'll fill in next — keep that
-   subject phrase under ~100-120 characters so the filled-in file stays
-   under the cap.
+   (`page_count.max` of them). Each file's entire content is the
+   ready-to-paste prompt itself, nothing else (no headers, no HTML
+   comments, no "Prompt:" label).
 
    Rerunning this command is safe — it never overwrites a `prompts/*.md`
    file that already exists. Use `--force` only if the user explicitly asks
@@ -90,8 +122,14 @@ or fill in prompts for a book under `books/`.
    `<book_dir>/prompts/`, replace only the `[SUBJECT — ...]` placeholder
    with a specific, concrete scene or character idea consistent with the
    book's theme, and leave everything else on that line untouched. Rules:
-   - No two pages get the same subject — vary the character, activity, and
-     setting across pages.
+
+   - **No two pages get the same subject** — vary the character, activity,
+     and setting across pages.
+   - **Anatomy-safe subjects** — describe characters in poses where limbs
+     and fingers are clearly visible and countable (e.g. "hands on lap"
+     rather than "hands behind back"). Avoid overlapping bodies, foreshortening,
+     or extreme angles that confuse image models and cause extra-hand
+     artifacts.
    - Keep subjects appropriate for a children's coloring book: simple,
      recognizable shapes; nothing violent or too intricate to color inside
      the lines.

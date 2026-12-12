@@ -147,6 +147,17 @@ kdp:
   low_content_book: false
   large_print: false
 
+# Image generation prompt quality controls (applied to every scaffolded
+# prompt by `python kdp.py prompts`; model/size/style/upscale for Recraft
+# live in .env, not here).
+generate:
+  provider: recraft     # recraft | firefly
+  monochrome: true      # threshold generated INTERIOR pages to B&W PNGs
+  no_solid_fills: true  # outlines only; never fill shapes solid black
+  prompt_anatomy_guardrails: true   # prevent artifacts like extra hands/fingers
+  prompt_quality_boost: true        # quality keywords in every prompt
+  prompt_negative: ""               # optional negative prompt text
+
 consistency:
   character_style: "same kawaii cat illustration style throughout the book"
   line_style: "consistent thick smooth outlines on every page"
