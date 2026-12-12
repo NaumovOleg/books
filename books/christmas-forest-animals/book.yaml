@@ -11,9 +11,10 @@ title: "Christmas Forest Animals Coloring Book"
 # page's image-generation prompt — the more specific, the better the
 # prompts.
 description: >-
-  Kind cartoon forest animals prepare for Christmas in a snowy wood:
-  decorating the tree, getting their homes ready, cooking a holiday feast,
-  singing carols, and gathering around the fire with friends.
+  A first Christmas coloring book for little children: kind cartoon forest
+  animals enjoy one simple cozy scene per page — decorating the tree,
+  baking cookies, playing in the snow, and gathering around the fire.
+  Big bold outlines, large open areas, easy for small hands to color.
 
 # The art-style/technical instructions appended to every generated page
 # prompt (line-art vs. mandala vs. cartoon, outline thickness, shading,
@@ -179,10 +180,10 @@ consistency:
   line_style: "bold smooth closed outlines, no hairlines, large open areas"
 
   # Coloring difficulty, e.g. "simple", "medium", "detailed".
-  complexity: "simple and easy, big shapes for crayons and markers"
+  complexity: "very simple, one clear scene per page, big open shapes for little hands"
 
   # Who this book is for, e.g. "kids and families", "adults", "toddlers".
-  target_age: "children ages 4-8 and cozy coloring fans"
+  target_age: "little children ages 2-6"
 
   # Leave blank to auto-derive from trim_size (e.g. "8.5:11 portrait").
   aspect_ratio: ""
