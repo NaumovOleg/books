@@ -150,9 +150,18 @@ operations" for the user-facing version of this.
 - When adding a new image-processing behavior, add it as a `book.yaml`
   option with a sane default (see `src/config.py`'s `DEFAULTS`), not as a
   hardcoded branch.
+- **Shared printing/generation defaults live in `config/defaults.yaml`**, not
+  hardcoded in `src/`. A new `book.yaml` written by `write_default_config`
+  declares `inherit: config/defaults.yaml` so it inherits cozy-bakery's trim
+  size, DPI, margins, line art, output, cover text and generator settings;
+  `book.yaml` only needs book-specific fields (title, description, style,
+  page_count, cover, kdp). Values set directly in `book.yaml` win over the
+  inherited layer. Existing books without an `inherit:` line are unaffected.
 
 ## Where things go
 
+- Shared printing/generation defaults: `config/defaults.yaml` (inherited by
+  new books via `book.yaml`'s `inherit:` line).
 - User's source images: `books/<name>/input/`
 - Generated intermediate pages: `books/<name>/work/pages/`
 - Final deliverables: `books/<name>/output/interior.pdf` (trim size, safe

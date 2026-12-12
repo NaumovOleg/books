@@ -128,8 +128,16 @@ DEFAULTS = {
 # so a book only ever needs page_count (and optionally cover) touched.
 BOOK_YAML_TEMPLATE = """\
 # KDP coloring book configuration.
-# In day-to-day use, the only field you should need to change per book is
-# page_count (how many pages this specific book has).
+# This book inherits its printing and generation settings (trim size, DPI,
+# margins, line art, output, image generator, cover text, etc.) from the
+# shared house defaults at config/defaults.yaml (the cozy-bakery basis).
+#
+# In day-to-day use only the book-specific fields below need changing:
+# title, description, style, page_count, cover, kdp. Anything inherited
+# from config/defaults.yaml can be overridden by setting it here directly.
+# Remove or edit the `inherit` line to stop inheriting.
+
+inherit: config/defaults.yaml
 
 # Shown as the book title in generated QA reports. Not sent to KDP directly
 # (you still fill in the real title/subtitle in KDP's own dashboard).
@@ -143,27 +151,14 @@ description: ""
 
 # The art-style/technical instructions appended to every generated page
 # prompt (line-art vs. mandala vs. cartoon, outline thickness, shading,
-# etc.) — this is what keeps every page visually consistent. Change it if
-# your book isn't a plain black-and-white line-art coloring book.
+# etc.) — this is what keeps every page visually consistent.
 style: "{style}"
 
 # Many image-generation tools reject prompts longer than this many
 # characters. `python kdp.py prompts` trims the generated prompt to fit —
-# it drops from the end (the generic `Style:` text first, since that's the
-# least essential part) rather than cutting off the `[SUBJECT]`/`Theme:`.
-# Set to 0 to disable the cap entirely.
+# it drops from the end (the generic `Style:` text first) rather than
+# cutting off the `[SUBJECT]`/`Theme:`. Set to 0 to disable the cap.
 prompt_max_chars: 1000
-
-# Physical page size in inches. 8.5 x 11 is the standard KDP coloring-book
-# trim size. Only change this if you are deliberately targeting a different
-# KDP trim size (e.g. 8.5 x 8.5 for a square book).
-trim_size:
-  width_in: 8.5
-  height_in: 11
-
-# Print resolution. 300 is the standard KDP requirement for crisp line art.
-# Do not lower this.
-dpi: 300
 
 # *** The setting you'll actually change per book. ***
 # min/max are a sanity check on how many interior pages this book has
@@ -172,264 +167,56 @@ dpi: 300
 # interior. Raise max to whatever your book actually has, or the build
 # will fail with "page_count_too_high"/"page_count_too_low".
 # `python kdp.py prompts` also uses `max` as the exact number of page
-# prompts to generate — set min and max to the same number if you know
+# prompts to generate — set min and max to the same number once you know
 # exactly how many pages this book will have.
 page_count:
   min: 24
   max: 100
 
-# Page background behind the artwork. KDP coloring books use plain white.
-background: white
-
-# grayscale = convert every page to black/gray/white (standard for KDP
-# coloring-book interiors, and cheaper to print).
-# rgb = keep full color.
-color_mode: grayscale
-
-# contain = scale each image to fit inside the page while preserving its
-# aspect ratio, padding any leftover space with white. Never crops, never
-# stretches/distorts the artwork. This is currently the only supported mode.
-image_fit: contain
-
-# KDP prints can't reach the trim edge: keep every interior page's artwork
-# this far inside it. 0.25 in is KDP's minimum; raise it if you want more air.
-safe_margin_in: 0.25
-
-# Additional inset for the build step, added to safe_margin_in. KDP's checker
-# can reject artwork sitting exactly on the 0.25 in boundary, so 0.05 in of
-# extra space is used by default (total: 0.30 in). Set to 0 to use only
-# safe_margin_in. Covers are full-bleed and ignore this setting.
-extra_safe_margin_in: 0.05
-
-# Full-bleed cover PDF size = trim size + bleed on each side. KDP asks for
-# 0.125 in (about 3 mm) on top, bottom and the outer edge.
-cover_bleed_in: 0.125
-
-# KDP paperback covers are a single wrap: back + spine + front. If you have a
-# back-cover image, put its filename here; otherwise the back is plain white.
-# The spine width is derived from kdp.paper_type and page_count, or you can
-# set cover_spine_in explicitly (0 = auto).
-cover_back: ""
-cover_spine_in: 0.0
-
-# Optional: crisp up black-and-white line art before scaling it to the print
-# canvas. Useful when the source is low-res and its anti-aliased edges look
-# soft in print: threshold removes the blur, LANCZOS scales cleanly, and a
-# light UnsharpMask tightens the final edges. Off by default.
-#   enhance: false leaves all pixels untouched.
-#   threshold: 1..254 (grays below become pure black, above pure white); 0
-#     disables thresholding.
-#   upscale_filter: lanczos | bicubic | nearest
-#   antialias_blur: radius in final-page pixels applied after scaling to
-#     smooth the stair-steps left by thresholding; 0 disables it.
-line_art:
-  enhance: false
-  threshold: 170
-  unsharp_radius: 1.0
-  unsharp_percent: 150
-  unsharp_threshold: 3
-  upscale_filter: lanczos
-  antialias_blur: 0.0
-
-  # Coloring pages must be outlines only — a shape the AI filled solid black
-  # can't be colored in. hollow_fills: true removes those fills at BUILD time
-  # (it never touches the source files in input/). Only 2D blobs are hollowed,
-  # so ordinary bold strokes survive: a black area must be at least
-  # ~2*hollow_fill_in wide in every direction to count as a fill. The fill is
-  # replaced by an outline hollow_outline_in thick. Both values are in INCHES;
-  # raise hollow_fill_in if bold lines are getting hollowed, lower it to catch
-  # thinner fills; raise hollow_outline_in for a bolder kept outline.
-  hollow_fills: false
-  hollow_fill_in: 0.07
-  hollow_outline_in: 0.04
-
-# What to do with a page that is (almost) entirely blank/white.
-# action: "warning" reports it in qa/report.json but still builds the PDF.
-#         "fail" makes the whole build fail so you must fix/remove it first.
-# min_nonwhite_fraction: the fraction of non-white pixels below which a page
-#   counts as blank. 0.001 = 0.1% — only trips on pages that are truly empty
-#   or near-empty; raise it if you want stricter blank detection.
-blank_page:
-  action: warning
-  min_nonwhite_fraction: 0.001
-
-# Coloring pages must be outlines-only — a big solid black filled shape can't
-# be colored in, so it's a generation mistake. This flags a page whose largest
-# connected near-black blob is bigger than max_fraction of the page.
-# action: "warning" reports it in qa/ but still builds; "fail" stops the build.
-# Thin outlines (even large ones) are ignored; only blobby filled areas trip it.
-# max_fraction: 0.02 means a single filled blob covering >2% of the page.
-solid_fill:
-  action: warning
-  max_fraction: 0.02
-
-# Minimum effective resolution of each source image on the printable area
-# (trim size minus safe_margin_in minus extra_safe_margin_in). Below this,
-# build/validate report a resolution issue so low-res AI pages can't silently
-# ship in a printed book. 200 DPI is achievable with Recraft's cheap 1K model
-# plus crisp upscaling; KDP's 300 DPI ideal needs even more pixels.
-source_resolution:
-  min_dpi: 200
-  action: warning   # warning | fail
-
-# Which deliverables to produce in output/.
-output:
-  pdf: true   # output/interior.pdf — required for KDP upload
-  zip: true   # output/interior.zip — same PDF, zipped, for easy transfer
-
 # Optional: the exact filename (as it appears in input/) of the image that
-# is this book's front cover, e.g. cover: "cover.png".
-# When set, that file is pulled OUT of the interior page sequence (it does
-# not become a numbered page and is not counted toward page_count), is
-# processed in full color, and is written separately to output/cover.png.
-# Leave as "" if all files in input/ are interior pages and you don't have
-# a separate cover image yet — you'll upload/design the cover in KDP
-# directly in that case.
+# is this book's front cover, e.g. cover: "cover.png". Leave as "" if all
+# files in input/ are interior pages and you don't have a separate cover
+# image yet — you'll design the cover in KDP directly in that case.
 cover: ""
 
 # Art style for the front-cover prompt that `python kdp.py prompts`
-# generates (only used when `cover` above is set). Usually full color and
-# more polished/illustrative than the interior `style` above, since KDP
-# covers are typically full color even for a black-and-white interior.
+# generates (only used when `cover` above is set).
 cover_style: "{cover_style}"
 
-# Image generator used by `python kdp.py generate` and `python kdp.py
-# regenerate`. Set it here — there is no --recraft/--firefly flag.
-#   recraft — needs RECRAFT_API_TOKEN in .env
-#   firefly — needs FIREFLY_CLIENT_ID / FIREFLY_CLIENT_SECRET in .env
-# Recraft's model/size/style/upscale are configured in .env (see .env.example),
-# not here: the default cheap combo is 1K generation + crisp upscale (~$0.039
-# per page), which reaches ~377 DPI on an 8.5x11 print area. Pro 2K is ~6x
-# pricier and available via RECRAFT_MODEL=recraftv4_1_pro.
-# monochrome: true thresholds every generated INTERIOR page to pure black and
-# white at download time (the cover is left full color). Models sometimes add
-# color despite a "no color" prompt; this makes the source files reliably
-# black-and-white before the build pipeline ever sees them.
-# no_solid_fills: true appends an explicit "outlines only, no solid black fills"
-# instruction to every interior prompt at generation time, so pages stay
-# colorable (white interiors, thin black lines/details). Covers are exempt.
-generate:
-  provider: recraft
-  monochrome: false
-  no_solid_fills: true
-
-# Text drawn onto output/cover.png at build time. Image models can't be
-# trusted to spell the title correctly, so the cover image is generated
-# without words and the title is added here, deterministically, in full
-# color. Set enabled: false to keep the artwork untouched.
-# Blank title/subtitle/author fall back to `title`, `kdp.subtitle` and
-# `kdp.author` respectively. font: "" picks a bold system font automatically.
-cover_text:
-  enabled: true
-  title: ""
-  subtitle: ""
-  author: ""
-  font: ""
-  size: 0              # 0 = auto-scale to cover width
-  position: top        # top | bottom
-  text_color: white
-  panel_color: black
-  panel_opacity: 0.55  # 0 = invisible panel, 1 = solid
-
 # Extra consistency hints that `python kdp.py prompts` labels and appends
-# to every generated prompt (interior pages AND the cover), on top of
-# `description`/`style` above. All optional — a blank field is simply left
-# out of the generated prompt text.
+# to every generated prompt (interior pages AND the cover). All optional.
 consistency:
-  # A recurring main character/art style to keep identical across every
-  # page, e.g. "same kawaii cat illustration style throughout the book".
   character_style: ""
-
-  # How outlines should look, e.g. "consistent thick smooth outlines on
-  # every page".
   line_style: ""
-
-  # Coloring difficulty, e.g. "simple", "medium", "detailed".
   complexity: ""
-
-  # Who this book is for, e.g. "kids and families", "adults", "toddlers".
   target_age: ""
-
-  # Leave blank to auto-derive from trim_size (e.g. "8.5:11 portrait").
-  # Set explicitly only if you want different wording in prompts.
   aspect_ratio: ""
 
 # Amazon KDP listing fields, matching KDP's own "Paperback Details" setup
 # page field-for-field. `python kdp.py metadata <book_dir>` reads this
-# section and writes metadata.md, a copy-paste-ready crib sheet for that
-# page. None of this is required to build the interior PDF — it only
-# matters when you're ready to actually list the book on Amazon.
+# section and writes metadata.md. None of this is required to build the
+# interior PDF — it only matters when you list the book on Amazon.
 kdp:
-  # As shown in KDP's language dropdown, e.g. english, german, french.
   language: english
-
-  # Paper stock drives the spine width KDP expects: white | cream | color.
   paper_type: white
-
-  # Optional. KDP inserts a colon between title and subtitle automatically.
   subtitle: ""
-
-  # Required by KDP before publishing. This is a legal/attribution fact —
-  # never invent or guess a name for this field.
   author:
     first_name: ""
     last_name: ""
-
-  # Optional, up to 9. role is one of: author, editor, foreword,
-  # illustrator, introduction, narrator, photographer, preface, translator,
-  # contributor.
   contributors: []
-    # - role: illustrator
-    #   first_name: ""
-    #   last_name: ""
-
-  # Optional. Leave title blank if this book isn't part of a series.
   series:
     title: ""
     number: ""
-
-  # Optional. Leave blank for a first edition.
   edition_number: ""
-
-  # The actual KDP product-description / back-cover copy shown on the
-  # Amazon listing (up to 4000 characters; KDP's editor supports basic
-  # bold/italic/list formatting). This is separate from the short
-  # `description` field above, which only seeds image-generation prompts.
   description: ""
-
-  # true only if this book's content is public domain. Otherwise leave
-  # false, meaning you hold the necessary publishing rights.
   is_public_domain: false
-
-  # Does the cover or interior contain sexually explicit images, or does
-  # the title contain sexually explicit language? Almost always false for
-  # a coloring book.
   is_adult_content: false
-
-  # Recommended for children's/YA books; leave both blank for anything
-  # else. Values are integers 0 ("Baby") through 17.
   reading_age:
     min: ""
     max: ""
-
-  # Which Amazon marketplace you expect most sales from, e.g. us, uk, de,
-  # fr, es, it, nl, pl, se, be, ie, jp, ca, au.
   primary_marketplace: us
-
-  # Up to 3. KDP's actual category picker is a manual dropdown on the
-  # site (it isn't scriptable), so list full category paths here as a
-  # reference to pick from those dropdowns, e.g.
-  # "Children's Books > Animals > Elephants".
   categories: []
-
-  # Up to 7, each 50 characters or less. Specific search phrases a shopper
-  # would type — not words already in the title, not other authors' names
-  # or trademarks, no subjective claims like "bestselling".
   keywords: []
-
-  # Low-content books (journals, notebooks, planners) and large-print
-  # books (16pt+ font) have different KDP requirements. Almost always
-  # false for an illustrated coloring book.
   low_content_book: false
   large_print: false
 """
@@ -531,6 +318,31 @@ class BookConfig:
         return (self.generate.get("provider") or "recraft").strip().lower()
 
 
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+SHARED_DEFAULTS_FILENAME = "config/defaults.yaml"
+
+
+def _load_inherited_defaults(inherit: str, book_dir: Path) -> dict:
+    """Resolve and load an ``inherit:`` target from book.yaml.
+
+    A relative path is resolved against the project root (where
+    config/defaults.yaml lives); an absolute path is used as-is. Missing
+    files fall back to an empty dict so the book still builds.
+    """
+    candidate = Path(inherit)
+    if not candidate.is_absolute():
+        candidate = PROJECT_ROOT / candidate
+    if not candidate.exists():
+        print(
+            f"Note: inherited defaults file not found: {candidate} "
+            f"(using built-in defaults only)"
+        )
+        return {}
+    with open(candidate, "r", encoding="utf-8") as f:
+        data = yaml.safe_load(f) or {}
+    return data if isinstance(data, dict) else {}
+
+
 def load_config(book_dir: Path) -> BookConfig:
     path = book_dir / "book.yaml"
     if not path.exists():
@@ -539,7 +351,20 @@ def load_config(book_dir: Path) -> BookConfig:
     with open(path, "r", encoding="utf-8") as f:
         user_cfg = yaml.safe_load(f) or {}
 
-    cfg = _merge(DEFAULTS, user_cfg)
+    # A book may inherit its printing + generation settings from a shared
+    # defaults file (e.g. config/defaults.yaml, the cozy-bakery basis). The
+    # inherited layer sits between the built-in DEFAULTS and the book's own
+    # values, so book.yaml only needs book-specific fields (title,
+    # description, style, page_count, cover, kdp) and can omit everything
+    # inherited. Values set directly in book.yaml win.
+    inherit = user_cfg.pop("inherit", None) if isinstance(user_cfg, dict) else None
+    base = DEFAULTS
+    if inherit is not None:
+        inherited = _load_inherited_defaults(str(inherit), book_dir)
+        if inherited:
+            base = _merge(DEFAULTS, inherited)
+
+    cfg = _merge(base, user_cfg)
 
     if cfg["color_mode"] not in SUPPORTED_COLOR_MODES:
         raise ValueError(
