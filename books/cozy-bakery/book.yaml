@@ -30,7 +30,7 @@ consistency:
 dpi: 300
 page_count:
   min: 100
-  max: 100
+  max: 101
 background: white
 color_mode: grayscale
 image_fit: contain
@@ -41,7 +41,7 @@ image_fit: contain
 safe_margin_in: 0.25
 extra_safe_margin_in: 0.05
 cover_bleed_in: 0.125
-cover_back: "" # нет задней обложки — делаем белую
+cover_back: "cover_back.png" # нет задней обложки — делаем белую
 cover_spine_in: 0.0 # 0 = посчитать из kdp.paper_type и числа страниц
 
 line_art:

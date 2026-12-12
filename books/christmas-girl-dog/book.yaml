@@ -39,7 +39,7 @@ image_fit: contain
 safe_margin_in: 0.25
 extra_safe_margin_in: 0.05
 cover_bleed_in: 0.125
-cover_back: ""
+cover_back: "cover_back.png"
 cover_spine_in: 0.0
 
 # Crisp black/white line art: threshold + light sharpen after Recraft upscale.

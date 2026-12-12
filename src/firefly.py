@@ -96,7 +96,7 @@ def generate_one(
         print(f"{name}: skipped (empty or unfilled [SUBJECT] placeholder)")
         return None
 
-    if no_solid_fills and name != "cover":
+    if no_solid_fills and name not in ("cover", "cover_back"):
         prompt = prompt + NO_SOLID_FILLS_INSTRUCTION
 
     payload = {

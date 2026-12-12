@@ -255,7 +255,7 @@ def generate_one(
         return None
 
     # Append no-solid-fills instruction to keep line art colorable.
-    if no_solid_fills and name != "cover":
+    if no_solid_fills and name not in ("cover", "cover_back"):
         prompt = prompt + NO_SOLID_FILLS_INSTRUCTION
 
     resolved_upscale = resolve_upscale(upscale)
@@ -296,7 +296,7 @@ def generate_one(
         print(f"{name}: download failed — {e}")
         return None
 
-    if monochrome and name != "cover":
+    if monochrome and name not in ("cover", "cover_back"):
         dest = force_monochrome(dest, threshold=monochrome_threshold)
 
     suffix = " (crisp-upscaled)" if did_upscale else ""

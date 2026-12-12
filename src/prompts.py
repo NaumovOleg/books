@@ -209,3 +209,39 @@ def generate_cover_prompt(book_dir: Path, config: BookConfig, force: bool = Fals
         encoding="utf-8",
     )
     return "created"
+
+
+def generate_cover_back_prompt(book_dir: Path, config: BookConfig, force: bool = False) -> str | None:
+    """Writes prompts/cover_back.md if this book has a cover configured.
+    Returns "created", "skipped" (already existed), or None if no cover is set."""
+    if not config.cover_filename:
+        return None
+
+    prompts_dir = book_dir / "prompts"
+    prompts_dir.mkdir(parents=True, exist_ok=True)
+    path = prompts_dir / "cover_back.md"
+
+    if path.exists() and not force:
+        return "skipped"
+
+    consistency = _resolved_consistency(config)
+    # Build a back-cover prompt: similar to front but without title space
+    # and with the layout instruction adapted for the back cover.
+    # Note: No [SUBJECT prefix - the recraft module checks for it and skips
+    # prompts that contain it as a placeholder indicator.
+    theme = (config.description or config.title).strip()
+    body = _labeled([
+        ("Theme", theme),
+        ("Character style", consistency.get("character_style", "")),
+        ("Complexity", consistency.get("complexity", "")),
+        ("Target audience", consistency.get("target_age", "")),
+        ("Aspect ratio", consistency.get("aspect_ratio", "")),
+        ("Layout", "keep the artwork full-bleed to the edges; no words, letters or numbers anywhere"),
+        ("Style", config.cover_style),
+    ])
+    # Write the body directly - no [SUBJECT] prefix since the recraft module
+    # checks for "[SUBJECT" in the prompt and skips prompts that contain it.
+    return path.write_text(
+        body + "\n",
+        encoding="utf-8",
+    )
