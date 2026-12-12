@@ -172,26 +172,30 @@ def cmd_build(args: argparse.Namespace) -> int:
     cover_front_pdf_path = output_dir / "cover_front.pdf"
     if config.output_pdf and cover_info is not None:
         # KDP wants one wraparound cover PDF: back + spine + front, with bleed
-        # on the outside edges only. Build that from the titled cover; the back
-        # is plain white unless cover_back names an image in input/.
+        # on the outside edges only. Each panel is trim size plus bleed on its
+        # OUTER edge only (the inner edge abuts the spine directly), so the
+        # wrap width is 2*trim + spine + 2*bleed — matching the PDF page size
+        # exactly with no horizontal squishing. Build that from the titled
+        # cover; the back is plain white unless cover_back names an image in
+        # input/.
         bleed_px = round(float(config.cover_bleed_in) * config.dpi)
-        bleed_w = config.width_px + 2 * bleed_px
-        bleed_h = config.height_px + 2 * bleed_px
+        panel_w = config.width_px + bleed_px        # trim width + one outer bleed edge
+        panel_h = config.height_px + 2 * bleed_px   # trim height + top + bottom bleed
 
-        def _fit_to_bleed(source: Image.Image) -> Image.Image:
-            scale = max(bleed_w / source.width, bleed_h / source.height)
+        def _fit_panel(source: Image.Image) -> Image.Image:
+            scale = max(panel_w / source.width, panel_h / source.height)
             resized_w = max(1, round(source.width * scale))
             resized_h = max(1, round(source.height * scale))
             scaled = source.resize((resized_w, resized_h), Image.LANCZOS)
-            left = (resized_w - bleed_w) // 2
-            top = (resized_h - bleed_h) // 2
-            return scaled.crop((left, top, left + bleed_w, top + bleed_h))
+            left = (resized_w - panel_w) // 2
+            top = (resized_h - panel_h) // 2
+            return scaled.crop((left, top, left + panel_w, top + panel_h))
 
         with Image.open(cover_out_path) as fh:
             titled = fh.convert("RGB")
-        front_bleed = _fit_to_bleed(titled)
+        front_panel = _fit_panel(titled)
         front_bleed_path = work_dir / "cover_bleed.png"
-        front_bleed.save(front_bleed_path, format="PNG", dpi=(config.dpi, config.dpi))
+        front_panel.save(front_bleed_path, format="PNG", dpi=(config.dpi, config.dpi))
 
         # Reference only: the front cover on its own, still full-bleed.
         front_w_in = config.width_in + 2 * config.cover_bleed_in
@@ -206,34 +210,33 @@ def cmd_build(args: argparse.Namespace) -> int:
                 print(f"Invalid back cover image:\n{e.path.name}\n")
                 print(f"Reason:\n{e.reason}")
                 return 1
-            back_trim = procmod.process_image(
-                loaded_back.image,
-                replace(config, color_mode="rgb", extra_safe_margin_in=0.0),
-            ).image
+            back_trim = loaded_back.image.convert("RGB").resize(
+                (config.width_px, config.height_px), Image.LANCZOS
+            )
             loaded_back.image.close()
-            back_bleed = _fit_to_bleed(back_trim)
+            back_panel = _fit_panel(back_trim)
         else:
             # Use the front cover image for the back when no separate back cover is configured.
-            back_bleed = front_bleed
+            back_panel = front_panel
 
         spine_in = float(config.spine_width_in)
         spine_px = round(spine_in * config.dpi)
-        wrap_w = 2 * bleed_w + spine_px
-        wrap = Image.new("RGB", (wrap_w, bleed_h), (255, 255, 255))
-        wrap.paste(back_bleed, (0, 0))
-        wrap.paste(front_bleed, (bleed_w + spine_px, 0))
+        wrap_w = 2 * panel_w + spine_px       # = 2*trim + spine + 2*bleed
+        wrap = Image.new("RGB", (wrap_w, panel_h), (255, 255, 255))
+        wrap.paste(back_panel, (0, 0))
+        wrap.paste(front_panel, (panel_w + spine_px, 0))
         # Give the narrow spine a calm colour sampled from the front edge.
-        sample = front_bleed.crop(
+        sample = front_panel.crop(
             (
+                0,
                 bleed_px,
-                bleed_px,
-                bleed_px + max(1, min(40, bleed_w // 10)),
-                bleed_h - bleed_px,
+                max(1, min(40, panel_w // 10)),
+                panel_h - bleed_px,
             )
         )
         spine_rgb = tuple(int(v) for v in ImageStat.Stat(sample).mean)
-        for x in range(bleed_w, bleed_w + spine_px):
-            for y in range(bleed_h):
+        for x in range(panel_w, panel_w + spine_px):
+            for y in range(panel_h):
                 wrap.putpixel((x, y), spine_rgb)
         wrap_path = work_dir / "cover_wrap.png"
         wrap.save(wrap_path, format="PNG", dpi=(config.dpi, config.dpi))
@@ -844,10 +847,20 @@ def cmd_cover(args: argparse.Namespace) -> int:
         replace(config, extra_safe_margin_in=0.0),
     )
     # Covers are full-bleed: the extra interior-edge inset must not apply.
-    cover_processed = procmod.process_image(
-        loaded_cover.image,
-        replace(config, color_mode="rgb", safe_margin_in=0.0, extra_safe_margin_in=0.0),
+    cover_w_px = config.width_px
+    cover_h_px = config.height_px
+    cover_resized = loaded_cover.image.resize(
+        (cover_w_px, cover_h_px), Image.LANCZOS
     )
+    # Add minimal white border only if image is smaller than canvas (shouldn't happen
+    # with normal cover art, but safety net).
+    if cover_resized.size[0] < cover_w_px or cover_resized.size[1] < cover_h_px:
+        cover_canvas = Image.new("RGB", (cover_w_px, cover_h_px), (255, 255, 255))
+        offset = ((cover_w_px - cover_resized.size[0]) // 2,
+                  (cover_h_px - cover_resized.size[1]) // 2)
+        cover_canvas.paste(cover_resized, offset)
+        cover_resized = cover_canvas
+    cover_processed = type('obj', (object,), {'image': cover_resized})()
     loaded_cover.image.close()
     cover_image = covermod.add_cover_text(cover_processed.image, config)
     cover_out_path = output_dir / "cover.png"
@@ -855,78 +868,73 @@ def cmd_cover(args: argparse.Namespace) -> int:
 
     # Build cover PDF (wraparound back + spine + front with bleed)
     bleed_px = round(float(config.cover_bleed_in) * config.dpi)
-    bleed_w = config.width_px + 2 * bleed_px
-    bleed_h = config.height_px + 2 * bleed_px
+    panel_w = config.width_px + bleed_px        # trim width + one outer bleed edge
+    panel_h = config.height_px + 2 * bleed_px   # trim height + top + bottom bleed
 
-    def _fit_to_bleed(source: Image.Image) -> Image.Image:
-        scale = max(bleed_w / source.width, bleed_h / source.height)
+    def _fit_panel(source: Image.Image) -> Image.Image:
+        scale = max(panel_w / source.width, panel_h / source.height)
         resized_w = max(1, round(source.width * scale))
         resized_h = max(1, round(source.height * scale))
         scaled = source.resize((resized_w, resized_h), Image.LANCZOS)
-        left = (resized_w - bleed_w) // 2
-        top = (resized_h - bleed_h) // 2
-        return scaled.crop((left, top, left + bleed_w, top + bleed_h))
+        left = (resized_w - panel_w) // 2
+        top = (resized_h - panel_h) // 2
+        return scaled.crop((left, top, left + panel_w, top + panel_h))
 
     with Image.open(cover_out_path) as fh:
         titled = fh.convert("RGB")
-    front_bleed = _fit_to_bleed(titled)
+    front_panel = _fit_panel(titled)
     front_bleed_path = work_dir / "cover_bleed.png"
-    front_bleed.save(front_bleed_path, format="PNG", dpi=(config.dpi, config.dpi))
+    front_panel.save(front_bleed_path, format="PNG", dpi=(config.dpi, config.dpi))
 
     front_w_in = config.width_in + 2 * config.cover_bleed_in
     front_h_in = config.height_in + 2 * config.cover_bleed_in
     pdfmod.build_cover_pdf(front_bleed_path, output_dir / "cover_front.pdf", front_w_in, front_h_in)
 
     # Build wraparound cover PDF (back + spine + front)
-    if cover_path is not None and cover_path.name == config.cover_filename:
-        # Check if there's a back cover image — use the configured filename
-        cover_back_path = None
-        if config.cover_back_filename:
-            back_matches = [p for p in source_paths if p.name == config.cover_back_filename]
-            if back_matches:
-                cover_back_path = back_matches[0]
-        if cover_back_path is None:
-            # Fall back to plain white back when no back cover is configured
-            back_bleed = None  # Will be handled below
+    cover_back_path = None
+    if config.cover_back_filename:
+        back_matches = [p for p in source_paths if p.name == config.cover_back_filename]
+        if back_matches:
+            cover_back_path = back_matches[0]
 
-        if cover_back_path is not None:
-            try:
-                loaded_back = imgmod.safe_open(cover_back_path)
-            except imgmod.ImageDecodeError as e:
-                print("COVER BUILD FAILED\n")
-                print(f"Invalid back cover image:\n{e.path.name}\n")
-                print(f"Reason:\n{e.reason}")
-                return 1
-            back_trim = procmod.process_image(
-                loaded_back.image,
-                replace(config, color_mode="rgb", safe_margin_in=0.0, extra_safe_margin_in=0.0),
-            ).image
-            loaded_back.image.close()
-            back_bleed = _fit_to_bleed(back_trim)
-        else:
-            back_bleed = Image.new("RGB", (bleed_w, bleed_h), (255, 255, 255))
-
-        spine_in = float(config.spine_width_in)
-        spine_px = round(spine_in * config.dpi)
-        wrap_w = 2 * bleed_w + spine_px
-        wrap = Image.new("RGB", (wrap_w, bleed_h), (255, 255, 255))
-        wrap.paste(back_bleed, (0, 0))
-        wrap.paste(front_bleed, (bleed_w + spine_px, 0))
-        # Give the narrow spine a calm colour sampled from the front edge.
-        sample = front_bleed.crop(
-            (
-                bleed_px,
-                bleed_px,
-                bleed_px + max(1, min(40, bleed_w // 10)),
-                bleed_h - bleed_px,
-            )
+    if cover_back_path is not None:
+        try:
+            loaded_back = imgmod.safe_open(cover_back_path)
+        except imgmod.ImageDecodeError as e:
+            print("COVER BUILD FAILED\n")
+            print(f"Invalid back cover image:\n{e.path.name}\n")
+            print(f"Reason:\n{e.reason}")
+            return 1
+        back_trim = loaded_back.image.convert("RGB").resize(
+            (config.width_px, config.height_px), Image.LANCZOS
         )
-        spine_rgb = tuple(int(v) for v in ImageStat.Stat(sample).mean)
-        for x in range(bleed_w, bleed_w + spine_px):
-            for y in range(bleed_h):
-                wrap.putpixel((x, y), spine_rgb)
-        wrap_path = work_dir / "cover_wrap.png"
-        wrap.save(wrap_path, format="PNG", dpi=(config.dpi, config.dpi))
+        loaded_back.image.close()
+        back_panel = _fit_panel(back_trim)
+    else:
+        # Use the front cover image for the back when no separate back cover is configured.
+        back_panel = front_panel
+
+    spine_in = float(config.spine_width_in)
+    spine_px = round(spine_in * config.dpi)
+    wrap_w = 2 * panel_w + spine_px       # = 2*trim + spine + 2*bleed
+    wrap = Image.new("RGB", (wrap_w, panel_h), (255, 255, 255))
+    wrap.paste(back_panel, (0, 0))
+    wrap.paste(front_panel, (panel_w + spine_px, 0))
+    # Give the narrow spine a calm colour sampled from the front edge.
+    sample = front_panel.crop(
+        (
+            0,
+            bleed_px,
+            max(1, min(40, panel_w // 10)),
+            panel_h - bleed_px,
+        )
+    )
+    spine_rgb = tuple(int(v) for v in ImageStat.Stat(sample).mean)
+    for x in range(panel_w, panel_w + spine_px):
+        for y in range(panel_h):
+            wrap.putpixel((x, y), spine_rgb)
+    wrap_path = work_dir / "cover_wrap.png"
+    wrap.save(wrap_path, format="PNG", dpi=(config.dpi, config.dpi))
 
     cover_w_in = 2 * config.width_in + config.spine_width_in + 2 * config.cover_bleed_in
     cover_h_in = config.height_in + 2 * config.cover_bleed_in

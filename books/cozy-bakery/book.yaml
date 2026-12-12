@@ -51,7 +51,7 @@ line_art:
   solid_fill_max_fraction: 0.3
   # Remove solid-black fills (hat/scarf/mittens) at build time; keep outlines.
   # Only 2D filled blobs are hollowed; bold strokes are left untouched.
-  hollow_fills: true
+  hollow_fills: false
   hollow_fill_in: 0.05 # min fill width ~0.14in; thinner strokes untouched
   hollow_outline_in: 0.035 # thickness of the outline kept after hollowing
   antialias_blur: 1.5

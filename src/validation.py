@@ -64,7 +64,9 @@ def check_prompt_coverage(prompts_dir: Path, pages_processed: int) -> list[Issue
     generated, or extra images got added without matching prompts."""
     if not prompts_dir.exists():
         return []
-    prompt_count = len([p for p in prompts_dir.glob("*.md") if p.stem != "cover"])
+    prompt_count = len(
+        [p for p in prompts_dir.glob("*.md") if p.stem not in ("cover", "cover_back")]
+    )
     if prompt_count == 0 or prompt_count == pages_processed:
         return []
     return [
