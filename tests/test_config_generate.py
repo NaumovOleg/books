@@ -37,6 +37,8 @@ class TestGenerateConfig(unittest.TestCase):
                     "prompt_anatomy_guardrails": True,
                     "prompt_quality_boost": True,
                     "prompt_negative": "",
+                    "cover_title_text": False,
+                    "cover_title_style": "",
                 },
             )
 

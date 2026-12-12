@@ -89,6 +89,12 @@ DEFAULTS = {
         "prompt_anatomy_guardrails": True,   # correct anatomy: two hands, proper fingers, no extra limbs
         "prompt_quality_boost": True,        # quality keywords: clean bold closed outlines, crisp line art
         "prompt_negative": "",               # optional negative prompt (generators that support it)
+        # Cover title rendering. When true, the cover prompt asks the image
+        # generator to draw the book title stylized on the cover art. When
+        # false (default), the cover is generated without words and kdp.py
+        # build draws the title deterministically via cover_text.
+        "cover_title_text": False,           # ask generator to render title on cover
+        "cover_title_style": "",             # optional typography hint
     },
     # Text drawn onto output/cover.png at build time. Image generators are
     # unreliable at spelling, so the title is added programmatically instead.
@@ -284,6 +290,8 @@ class BookConfig:
     prompt_anatomy_guardrails: bool = True
     prompt_quality_boost: bool = True
     prompt_negative: str = ""
+    cover_title_text: bool = False
+    cover_title_style: str = ""
     raw: dict = field(default_factory=dict)
 
     @property
@@ -523,6 +531,8 @@ def load_config(book_dir: Path) -> BookConfig:
         ),
         prompt_quality_boost=bool(cfg["generate"].get("prompt_quality_boost", True)),
         prompt_negative=str(cfg["generate"].get("prompt_negative") or ""),
+        cover_title_text=bool(cfg["generate"].get("cover_title_text", False)),
+        cover_title_style=str(cfg["generate"].get("cover_title_style") or ""),
         raw=cfg,
     )
 

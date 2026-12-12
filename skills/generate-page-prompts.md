@@ -64,6 +64,23 @@ in `book.yaml`'s `generate:` section (inherited from `config/defaults.yaml`):
 And `line_art.closed_outlines` (default `true`) adds "no gaps in linework"
 to the Technical section so paint won't leak through open contours.
 
+And `line_art.border` (default `enabled: false`) controls whether the
+cover/page prompt asks the image generator to draw a rounded-corner border
+frame around the coloring scene. When `true`, a `Border:` section is added
+to every prompt (interior pages and cover) with the style hint from
+`line_art.border.border_style` (e.g. "rounded corners, thick clean frame,
+cozy Christmas style"). The generator draws the border itself — nothing is
+applied programmatically at build time, so `input/` is never modified.
+
+And `generate.cover_title_text` (default `false`) controls whether the
+cover prompt asks the image generator to render the book title stylized on
+the cover art. When `true`, the title is taken from `book.yaml`'s `title`
+field and the prompt asks for it as "stylized, beautiful typography" —
+optionally in a style given by `generate.cover_title_style` (e.g.
+"playful Christmas lettering", "elegant serif", "hand-drawn chalk").
+When `true`, set `cover_text.enabled: false` to avoid the title being
+drawn twice (once by the generator, once by `kdp.py build`).
+
 ## Prompt format
 
 Each scaffolded file contains labeled sections, one per line:
@@ -72,11 +89,12 @@ Each scaffolded file contains labeled sections, one per line:
 [SUBJECT — a specific scene or character idea for this page].
 Theme: <description>.
 Style: <style from book.yaml>.
-Technical: clean bold closed outlines, no gaps in linework, pure white background, centered composition, coloring book page, kid-friendly.
+Technical: clean bold closed outlines, no gaps in linework, pure white background, centered composition, fills whole page except margins, coloring book page, kid-friendly.
 Anatomy: correct anatomy — exactly two hands, proper fingers and toes, no extra limbs, no distorted faces, no merged body parts.
 Fills: outlines only — no solid black fills, no silhouettes; all interiors stay white and colorable.
 Color: black-and-white line art only — no color, no gradients, no shading.
-Negative: no text, no watermark, no signature, no logo, no frame, no border.
+Negative: no text, no watermark, no signature, no logo, no frame[. or , no border if border disabled].
+Border: draw a rounded-corner border frame around the coloring scene in a <border_style> style. The frame should be clean and bold, enclosing the artwork with rounded corners. Leave white space inside the frame for the coloring scene.  [only when line_art.border.enabled: true]
 Character style: <consistency.character_style>.
 Line style: <consistency.line_style>.
 Complexity: <consistency.complexity>.
@@ -133,6 +151,11 @@ If `color_mode` is `rgb`, the Color line says "full color illustration."
    - Keep subjects appropriate for a children's coloring book: simple,
      recognizable shapes; nothing violent or too intricate to color inside
      the lines.
+   - **Page-filling composition** — describe scenes that fill the frame:
+     the main subject should be large and close, with minimal empty
+     background. The prompt already tells the generator "fills whole page
+     except margins", so choose subjects that work well zoomed in (e.g.
+     "close-up of bear's face" rather than "bear far away in a forest").
    - Never add a header, comment, or label to the file — the whole file
      must stay exactly one paste-ready prompt, nothing more.
    - Edit each file in place; don't rename it or change its page number.

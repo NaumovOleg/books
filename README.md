@@ -482,6 +482,11 @@ line_art:
   hollow_fills: false
   hollow_fill_in: 0.07    # min fill width ~0.14in
   hollow_outline_in: 0.04 # thickness of the outline kept
+  border:
+    enabled: false        # draw a rounded-corner frame around the scene
+    width_in: 0.06        # border line thickness in inches
+    padding_in: 0.15      # gap between artwork and inner edge of border
+    corner_radius_in: 0.20  # corner radius of the frame
 
 blank_page:
   action: warning        # warning | fail

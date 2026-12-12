@@ -206,6 +206,7 @@ def process_image(img: Image.Image, config: BookConfig) -> ProcessedPage:
     # upscale beyond native resolution unless the source is smaller than the
     # page (then we scale up and warn, since print quality will suffer).
     src_w, src_h = artwork.size
+
     # Artwork is contained inside a smaller "content" rectangle. The final
     # page canvas is unchanged; the white border keeps content away from the
     # trim edge so a printer's cut can't eat into the illustration. Use the
@@ -214,6 +215,7 @@ def process_image(img: Image.Image, config: BookConfig) -> ProcessedPage:
     margin_px = round(float(config.content_margin_in) * config.dpi)
     usable_w = max(1, canvas_w - 2 * margin_px)
     usable_h = max(1, canvas_h - 2 * margin_px)
+
     scale = min(usable_w / src_w, usable_h / src_h)
     new_w = max(1, round(src_w * scale))
     new_h = max(1, round(src_h * scale))
@@ -247,12 +249,13 @@ def process_image(img: Image.Image, config: BookConfig) -> ProcessedPage:
         )
 
     page = Image.new("RGB", (canvas_w, canvas_h), (255, 255, 255))
+
+    # Paste the artwork centered on the white canvas.
     offset = ((canvas_w - new_w) // 2, (canvas_h - new_h) // 2)
     page.paste(resized, offset)
 
     # Optional: hollow out solid-black fills so the page stays colorable.
-    # Only for grayscale interiors; covers (rgb) are left untouched. The
-    # radii are configured in inches and converted to page pixels via DPI.
+    # Only for grayscale interiors; covers (rgb) are left untouched.
     if config.color_mode == "grayscale" and bool(line_art.get("hollow_fills")):
         page = hollow_large_fills(
             page,

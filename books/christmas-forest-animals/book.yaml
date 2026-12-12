@@ -31,7 +31,7 @@ style: >-
 # it drops from the end (the generic `Style:` text first, since that's the
 # least essential part) rather than cutting off the `[SUBJECT]`/`Theme:`.
 # Set to 0 to disable the cap.
-prompt_max_chars: 1000
+prompt_max_chars: 5000
 
 # Physical page size in inches. 8.5 x 11 is the standard KDP coloring-book
 # trim size. Only change this if you are deliberately targeting a different
@@ -108,6 +108,9 @@ line_art:
   unsharp_radius: 1.0 # Радиус UnsharpMask.
   unsharp_percent: 150 # Сила усиления (проценты).
   unsharp_threshold: 3 # Порог UnsharpMask (игнорируем слабые переходы).
+  border:
+    enabled: true        # ask the AI generator to draw a border frame
+    border_style: "rounded corners, thick clean frame, cozy Christmas style"
 
 # What to do with a page that is (almost) entirely blank/white.
 blank_page:
@@ -150,13 +153,15 @@ generate:
   provider: recraft
   monochrome: false
   no_solid_fills: true
+  cover_title_text: true        # генератор сам рисует название книги на обложке
+  cover_title_style: "playful Christmas lettering"  # стиль надписи
 
 # Text drawn onto output/cover.png at build time. Image models can't be
 # trusted to spell the title correctly, so the cover image is generated
 # without words and the title is added here, deterministically, in full
 # color. Set enabled: false to keep the artwork untouched.
 cover_text:
-  enabled: true
+  enabled: false      # выключено, так как название уже рисуется генератором (cover_title_text: true)
   title: ""
   subtitle: ""
   author: false
