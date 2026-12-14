@@ -61,6 +61,16 @@ DEFAULTS = {
         # Require closed outlines — no gaps in linework, so the page stays
         # colorable (paint won't leak through an open contour).
         "closed_outlines": True,
+        # Border frame added programmatically at build time (input/ is never
+        # modified). When enabled, the generator draws only the coloring scene
+        # and the build step draws an identical rounded-corner frame on every
+        # page, shrinking the artwork to fit inside it with padding.
+        "border": {
+            "enabled": False,
+            "width_in": 0.06,
+            "padding_in": 0.15,
+            "corner_radius_in": 0.20,
+        },
     },
     "blank_page": {"action": "warning", "min_nonwhite_fraction": 0.001},
     # Coloring pages must be outlines-only. A single near-black blob larger
@@ -78,7 +88,7 @@ DEFAULTS = {
     # uses. This is the single source of truth — no --recraft/--firefly flag.
     # Recraft quality knobs (model/size/style/upscale) live in .env, not here.
     "generate": {
-        "provider": "recraft",  # recraft | firefly
+        "provider": "recraft",
         # When true, generated interior pages are thresholded to pure
         # black-and-white PNGs at download time. Covers stay full color.
         "monochrome": False,
@@ -236,7 +246,7 @@ kdp:
 
 SUPPORTED_COLOR_MODES = {"grayscale", "rgb"}
 SUPPORTED_IMAGE_FIT = {"contain"}
-SUPPORTED_PROVIDERS = {"recraft", "firefly"}
+SUPPORTED_PROVIDERS = {"recraft"}
 SUPPORTED_COVER_TEXT_POSITIONS = {"top", "bottom"}
 SUPPORTED_UPSCALE_FILTERS = {"lanczos", "bicubic", "nearest"}
 SUPPORTED_SOURCE_RESOLUTION_ACTIONS = {"warning", "fail"}
@@ -292,6 +302,12 @@ class BookConfig:
     prompt_negative: str = ""
     cover_title_text: bool = False
     cover_title_style: str = ""
+    # Border frame defaults (overridden by book.yaml's line_art.border.*).
+    border_enabled: bool = False
+    border_margin_in: float = 0.10
+    border_width_in: float = 0.08
+    border_padding_in: float = 0.20
+    border_corner_radius_in: float = 0.25
     raw: dict = field(default_factory=dict)
 
     @property
@@ -491,6 +507,8 @@ def load_config(book_dir: Path) -> BookConfig:
     if cover_bleed_in * 2 >= min(float(cfg["trim_size"]["width_in"]), float(cfg["trim_size"]["height_in"])):
         raise ValueError("cover_bleed_in is too large for this trim size")
 
+    # Border settings live under line_art.border in book.yaml.
+    _border_cfg = cfg.get("line_art", {}).get("border", {}) if isinstance(cfg.get("line_art"), dict) else {}
     return BookConfig(
         title=cfg["title"],
         description=cfg.get("description") or "",
@@ -533,6 +551,19 @@ def load_config(book_dir: Path) -> BookConfig:
         prompt_negative=str(cfg["generate"].get("prompt_negative") or ""),
         cover_title_text=bool(cfg["generate"].get("cover_title_text", False)),
         cover_title_style=str(cfg["generate"].get("cover_title_style") or ""),
+        border_enabled=bool(_border_cfg.get("enabled", False)),
+        border_margin_in=_pixels_in(
+            _border_cfg.get("margin_in", 0.10), "line_art.border.margin_in"
+        ),
+        border_width_in=_pixels_in(
+            _border_cfg.get("width_in", 0.08), "line_art.border.width_in"
+        ),
+        border_padding_in=_pixels_in(
+            _border_cfg.get("padding_in", 0.20), "line_art.border.padding_in"
+        ),
+        border_corner_radius_in=_pixels_in(
+            _border_cfg.get("corner_radius_in", 0.25), "line_art.border.corner_radius_in"
+        ),
         raw=cfg,
     )
 

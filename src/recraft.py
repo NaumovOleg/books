@@ -4,13 +4,14 @@ Docs: https://www.recraft.ai/docs/api-reference/getting-started
 
 The token comes from RECRAFT_API_TOKEN (the name Recraft's docs use). For
 compatibility with existing local .env files, RECRAFT_TOKEN and the legacy
-``recraft-token`` key are also accepted. Like the Firefly integration, this
-module is only ever called by the optional ``kdp.py generate`` command — the
-build/validate pipeline itself stays completely offline and deterministic.
+``recraft-token`` key are also accepted. This module is only ever called by the
+optional ``kdp.py generate`` command — the build/validate pipeline itself stays
+completely offline and deterministic.
 """
 from __future__ import annotations
 
 import json
+import mimetypes
 import os
 import re
 import time
@@ -23,6 +24,7 @@ from .pagefiles import load_pages, select_pages
 
 API_URL = "https://external.api.recraft.ai/v1/images/generations"
 UPSCALE_URL = "https://external.api.recraft.ai/v1/images/crispUpscale"
+STYLE_URL = "https://external.api.recraft.ai/v1/styles"
 # Cheap 1K generation + Recraft's crisp upscale is the default combo: 1K is
 # $0.035/image and crisp upscale is $0.004/image, together ~$0.039/image.
 # That beats the 2K Pro model ($0.21/image) for bold line art: a 896x1216 page
@@ -33,6 +35,13 @@ DEFAULT_SIZE = "3:4"
 DEFAULT_UPSCALE = "crisp"
 SUPPORTED_UPSCALE = {"crisp", "none"}
 TOKEN_ENV_VARS = ("RECRAFT_API_TOKEN", "RECRAFT_TOKEN", "recraft-token")
+
+
+def is_quiet() -> bool:
+    """When ``QUIET=true`` in the environment (or .env), generation requests
+    are not sent to Recraft — they are serialized to
+    ``<book_dir>/request.json`` instead. Useful for offline debugging."""
+    return os.environ.get("QUIET", "").strip().lower() in {"1", "true", "yes", "on"}
 
 # Appended to prompts at generation time to prevent solid black filled areas.
 # Line art must be colorable: only outlines/details in black, interiors white.
@@ -148,17 +157,64 @@ def build_payload(
     model: str,
     size: str,
     style_id: str | None = None,
-) -> dict:
-    payload = {
+    style_reference_paths: list[Path] | None = None,
+    style_match: str | None = None,
+) -> tuple[bytes, str]:
+    """Build the Recraft generate request body.
+
+    Returns ``(body_bytes, content_type)``. When style reference files are
+    given the body is ``multipart/form-data`` with the files as the
+    ``style_references`` parts. Otherwise it is plain JSON (optionally with
+    ``style_id`` if a saved style is being reused).
+    """
+    fields = {
         "prompt": prompt,
         "model": model,
         "size": size,
         "image_format": "png",
         "response_format": "url",
     }
+    # style_id and style references are mutually exclusive — Recraft rejects
+    # requests with both. A saved style_id wins; fall back to uploading
+    # reference files directly when no saved style exists.
     if style_id:
-        payload["style_id"] = style_id
-    return payload
+        fields["style_id"] = style_id
+        return json.dumps(fields).encode("utf-8"), "application/json"
+    if style_reference_paths:
+        if style_match:
+            fields["style_match"] = style_match
+        return _build_multipart(fields, style_reference_paths)
+    return json.dumps(fields).encode("utf-8"), "application/json"
+
+
+def _build_multipart(
+    fields: dict[str, str], ref_paths: list[Path]
+) -> tuple[bytes, str]:
+    """Build a ``multipart/form-data`` body with ``style_references`` as file
+    parts plus every other field as a text part."""
+    boundary = "----RecraftKDPBoundary"
+    parts: list[bytes] = []
+    for key, value in fields.items():
+        parts.append(
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="{key}"\r\n'
+            "\r\n"
+            f"{value}\r\n".encode("utf-8")
+        )
+    for p in ref_paths:
+        mime = mimetypes.guess_type(str(p))[0] or "application/octet-stream"
+        parts.append(
+            f"--{boundary}\r\n"
+            f'Content-Disposition: form-data; name="style_references"; '
+            f'filename="{p.name}"\r\n'
+            f"Content-Type: {mime}\r\n"
+            "\r\n".encode("utf-8")
+            + p.read_bytes()
+            + b"\r\n"
+        )
+    parts.append(f"--{boundary}--\r\n".encode("utf-8"))
+    body = b"".join(parts)
+    return body, f"multipart/form-data; boundary={boundary}"
 
 
 def extract_image_url(response: dict) -> str:
@@ -222,8 +278,38 @@ def settings_from_config(config) -> dict:
     }
 
 
-def auth_headers() -> dict:
-    return {
+def resolve_style_settings(
+    book_dir: Path,
+    model: str | None = None,
+    style_id: str | None = None,
+) -> tuple[str, str | None, list[Path] | None]:
+    """Resolve the style to use for generation.
+
+    Priority:
+    1. Saved style in ``style.json`` (reuse ``style_id``, no re-upload).
+    2. Images in ``references/`` (upload as ``style_references`` each time).
+    3. No style at all.
+
+    Returns ``(resolved_model, resolved_style_id, reference_paths)``.
+    """
+    from .style import list_reference_images, load_style_id
+
+    resolved_model = resolve_model(model)
+    saved_style_id = load_style_id(book_dir)
+    reference_images: list[Path] = []
+
+    if saved_style_id:
+        resolved_style_id = saved_style_id
+    else:
+        reference_images = list_reference_images(book_dir)
+        if reference_images and model is None and "RECRAFT_MODEL" not in os.environ:
+            resolved_model = "recraftv4_styles"
+        resolved_style_id = resolve_style_id(style_id)
+
+    return resolved_model, resolved_style_id, reference_images or None
+
+
+def auth_headers() -> dict:    return {
         "Authorization": f"Bearer {require_token()}",
         "Content-Type": "application/json",
         "Accept": "application/json",
@@ -244,11 +330,24 @@ def generate_one(
     monochrome: bool = False,
     monochrome_threshold: int = 170,
     no_solid_fills: bool = True,
+    style_reference_paths: list[Path] | None = None,
+    style_match: str | None = None,
+    quiet: bool = False,
+    requests_log: list[dict] | None = None,
 ) -> Path | None:
     """Generate one image from one prompt; return the saved path or None.
 
     Shared by the batch ``generate`` command and ``kdp.py regenerate`` so a
     fixed page is produced with exactly the same settings as the original.
+
+    ``style_reference_paths`` is an optional list of local image files; they
+    are uploaded to Recraft as the ``style_references`` multipart parts.
+    ``style_match`` is ``"flexible"`` (general vibe) or ``"precise"``
+    (meticulous style following).
+
+    When ``quiet`` is true the request is not sent to Recraft — it is
+    serialized and appended to ``requests_log`` instead (for offline
+    debugging via ``request.json``).
     """
     if not prompt or "[SUBJECT" in prompt:
         print(f"{name}: skipped (empty or unfilled [SUBJECT] placeholder)")
@@ -259,19 +358,57 @@ def generate_one(
         prompt = prompt + NO_SOLID_FILLS_INSTRUCTION
 
     resolved_upscale = resolve_upscale(upscale)
-    payload = build_payload(prompt, model=model, size=size, style_id=style_id)
-    body = json.dumps(payload).encode("utf-8")
+    body, content_type = build_payload(
+        prompt,
+        model=model,
+        size=size,
+        style_id=style_id,
+        style_reference_paths=style_reference_paths,
+        style_match=style_match if style_reference_paths else None,
+    )
 
     if dry_run:
+        ref_info = (
+            f", style_refs={len(style_reference_paths) or 0}, "
+            f"style_match={style_match}"
+        ) if style_reference_paths else ""
         print(
             f"{name}: DRY RUN — would POST to {API_URL} "
-            f"(model={model}, size={size}, upscale={resolved_upscale}, {len(body)} bytes)"
+            f"(model={model}, size={size}, upscale={resolved_upscale}"
+            f"{ref_info}, {len(body)} bytes)"
         )
         return None
+
+    # Quiet mode: serialize the request instead of sending it.
+    if quiet or is_quiet():
+        ref_names = [p.name for p in (style_reference_paths or [])]
+        requests_log.append(
+            {
+                "page": name,
+                "url": API_URL,
+                "method": "POST",
+                "headers": {
+                    "Authorization": "Bearer <REDACTED>",
+                    "Content-Type": content_type,
+                },
+                "body": body.decode("utf-8")
+                if content_type == "application/json"
+                else "<multipart>",
+                "content_type": content_type,
+                "style_reference_files": ref_names,
+                "model": model,
+                "size": size,
+                "upscale": resolved_upscale,
+            }
+        )
+        print(f"{name}: QUIET — request queued (not sent)")
+        # Return a dummy destination so the caller can continue.
+        return dest_dir / f"{name}.png"
 
     dest_dir.mkdir(parents=True, exist_ok=True)
     if headers is None:
         headers = auth_headers()
+    headers["Content-Type"] = content_type
     req = urllib.request.Request(API_URL, data=body, headers=headers, method="POST")
     try:
         with urllib.request.urlopen(req, timeout=120) as resp:
@@ -323,23 +460,58 @@ def generate_book(
     monochrome_threshold: int = 170,
     no_solid_fills: bool = True,
     skip_existing: bool = True,
+    quiet: bool = False,
 ) -> int:
     """POST one Recraft request per prompt file and save results in input/.
 
     Returns the number of images generated and downloaded.
+
+    Style handling: if ``style.json`` exists next to ``book.yaml`` its saved
+    ``style_id`` is reused for every request (no per-request upload, no extra
+    style creation charge). Otherwise, if ``references/`` contains images,
+    they are uploaded as ``style_references`` on each request. When
+    references are used and ``RECRAFT_MODEL`` is not set, the model switches
+    to ``recraftv4_styles`` — Recraft's dedicated style-consistent model.
+
+    When ``quiet`` is true (or QUIET=true env), requests are not sent to
+    Recraft — they are serialized to ``<book_dir>/request.json`` for
+    offline debugging.
     """
+    quiet = quiet or is_quiet()
     resolved_model = resolve_model(model)
     resolved_size = resolve_size(
         width_in, height_in, aspect_ratio_hint, explicit=size
     )
-    resolved_style_id = resolve_style_id(style_id)
     resolved_upscale = resolve_upscale(upscale)
+
+    # Prefer a previously created style saved in style.json. Passing
+    # style_id avoids re-uploading the reference on every request and skips
+    # the per-request style creation charge. Only falls back to uploading
+    # reference files directly when no saved style exists.
+    resolved_model, resolved_style_id, reference_images = resolve_style_settings(
+        book_dir, model=resolved_model, style_id=style_id
+    )
+    if reference_images:
+        total_kb = sum(p.stat().st_size for p in reference_images) / 1024
+        print(
+            f"Using {len(reference_images)} style reference(s) from "
+            f"references/ ({total_kb:.0f} KB total)"
+            f" (model={resolved_model})"
+        )
+    elif resolved_style_id:
+        print(
+            f"Using saved style from style.json: {resolved_style_id}"
+            f" (model={resolved_model})"
+        )
 
     pages = select_pages(load_pages(book_dir, include_cover), start, limit)
     input_dir = book_dir / "input"
     input_dir.mkdir(parents=True, exist_ok=True)
 
     headers = None if dry_run else auth_headers()
+
+    # Collect requests in quiet mode so they can be written to request.json.
+    requests_log: list[dict] = []
 
     done = 0
     for name, prompt in pages:
@@ -360,9 +532,23 @@ def generate_book(
             monochrome=monochrome,
             monochrome_threshold=monochrome_threshold,
             no_solid_fills=no_solid_fills,
+            style_reference_paths=reference_images or None,
+            quiet=quiet,
+            requests_log=requests_log,
         )
         if dest is not None:
             done += 1
             time.sleep(delay)
+
+    # Write the queued requests to request.json for offline debugging.
+    if quiet and requests_log:
+        log_path = book_dir / "request.json"
+        log_path.write_text(
+            json.dumps(requests_log, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        print(
+            f"QUIET — {len(requests_log)} request(s) written to {log_path}"
+        )
 
     return done

@@ -3,8 +3,7 @@
 Turns a folder of finished coloring-page images into a validated, print-ready
 interior PDF for Amazon KDP. The build step makes zero AI calls and is fully
 deterministic. Optional `generate` / `regenerate` commands create the page
-images with the provider chosen in `book.yaml` (`generate.provider`: recraft
-or firefly).
+images with the provider chosen in `book.yaml` (`generate.provider`: recraft).
 
 ```
 books/my-book/input/001.png ... 050.png
@@ -78,19 +77,46 @@ Skip Steps 2–4 if you already have your own finished images — just put them 
 
 ```
 generate:
-  provider: recraft       # or firefly
+  provider: recraft
   monochrome: false       # true = force interior pages to pure black/white
   no_solid_fills: true    # outlines only; never fill shapes solid black
 ```
 
-No CLI flag selects the provider. `monochrome: true` thresholds every generated
-interior page to black-and-white at download time (the cover stays full color);
-use it when the model adds color despite a "no color" prompt. `no_solid_fills:
-true` appends an explicit "line art only, no solid black fills, white interiors"
-instruction to every interior prompt so pages stay colorable. Recraft needs
-`RECRAFT_API_TOKEN` in `.env`; Firefly needs `FIREFLY_CLIENT_ID` /
-`FIREFLY_CLIENT_SECRET`. Recraft's model, size, style and upscale are set in
-`.env` (see `.env.example`) — not in `book.yaml`.
+No CLI flag selects the provider (only `recraft` is supported). `monochrome: true`
+thresholds every generated interior page to black-and-white at download time
+(the cover stays full color); use it when the model adds color despite a "no
+color" prompt. `no_solid_fills: true` appends an explicit "line art only, no
+solid black fills, white interiors" instruction to every interior prompt so
+pages stay colorable. Recraft needs `RECRAFT_API_TOKEN` in `.env`.
+Recraft's model, size, style and upscale are set in `.env` (see
+`.env.example`) — not in `book.yaml`.
+
+`python kdp.py create-style` uploads every image in the book's
+`references/` folder to Recraft's `/v1/styles` endpoint and saves the style
+`id` to `style.json` next to `book.yaml`. Later `generate`/`regenerate`
+requests pass that `style_id` instead of re-uploading the images — this
+avoids the per-request style creation charge ($0.005 per image) and keeps
+every page in one art style.
+
+**Recommended workflow for style consistency:**
+
+1. Drop your style reference images (PNG/JPG/WEBP) into
+   `books/my-book/references/`. You can add as many as you like (up to 10,
+   64 MB total) — they all shape the shared style.
+2. Run `python kdp.py create-style books/my-book` once — this uploads all
+   reference images to Recraft's `/v1/styles` and saves the style `id` to
+   `style.json`.
+3. Run `python kdp.py generate books/my-book` — every request passes the
+   saved `style_id` instead of re-uploading the references.
+4. If you add or remove reference images, re-run `create-style` to refresh
+   `style.json`. If you want a different style match, pass
+   `--match precise` (default is `flexible`).
+
+When a style reference is set and `RECRAFT_MODEL` is not set in `.env`, the
+pipeline automatically switches to `recraftv4_styles` — Recraft's dedicated
+model for style-consistent generation (1K, $0.035/image). It always requires
+a style, which the references supply. You can override the model in `.env`
+if you prefer a different variant (e.g. `recraftv4_styles_pro` for 2K output).
 
 ### Step 4 — Generate the images
 
@@ -253,14 +279,14 @@ below is a subcommand: `python kdp.py --help` lists them all, and
 | # | Command | What it does | Notes |
 |---|---|---|---|
 | 1 | `python kdp.py prompts <book> [--force]` | Scaffold `prompts/001.md ... NNN.md` and `cover.md` from `book.yaml` | Without `--force`, existing prompts are never overwritten; `--force` also drops numbered files above the new `page_count`. Creates `book.yaml` + folders if missing. |
-| 2 | `python kdp.py generate <book> [--dry-run] [--limit N] [--start N] [--delay S] [--include-cover \| --no-include-cover] [--skip-existing \| --no-skip-existing]` | Send prompts to the provider from `book.yaml`, download into `input/` | Provider/model/style come from `book.yaml`, not flags. Already-present pages in `input/` are skipped by default (`--no-skip-existing` forces regeneration). Appends a "no solid black fills" instruction unless disabled. `--start` resumes an interrupted run. |
-| 3 | `python kdp.py regenerate <book> <page...> [--dry-run]` | Re-generate specific images from their prompts, overwriting `input/` | `25` matches `025.md`; `cover` matches `cover.md`. Same settings as `generate`. |
-| 4 | `python kdp.py build <book>` | Full pipeline → `output/interior.pdf`, `output/cover.pdf` (KDP wrap), `cover_front.pdf`, `cover.png`, `interior.zip`, `manifest.json`, `qa/` | Wipes `work/`, `output/`, `qa/` first; never touches `input/`. Exit 0 = PASS/WARNING, 1 = FAILED. |
-| 5 | `python kdp.py validate <book>` | Check source images + existing PDF, no rebuild | Read-only; needs an existing `book.yaml`. |
-| 6 | `python kdp.py status <book>` | Show config, page counts and last QA status | Read-only; useful before/after every step. |
-| 7 | `python kdp.py metadata <book> [--force]` | Generate `books/<name>/metadata.md` for the KDP listing | Without `--force`, an existing file is kept. Run after a clean build. |
-| 8 | `python kdp.py clean <book>` | Remove `work/`, `output/`, `qa/` | Never touches `input/`, prompts or config. |
-| 9 | `python kdp.py firefly <book> [...]` | Deprecated alias for `generate` | Provider still comes from `book.yaml`; prefer `generate`. |
+| 2 | `python kdp.py create-style <book> [--model M] [--match flexible\|precise]` | Create a Recraft custom style from `references/`, save `style.json` | Uploads all images in `books/<name>/references/` to Recraft `/v1/styles`. Reuses saved `style_id` for all pages, no per-request upload. |
+| 3 | `python kdp.py generate <book> [--dry-run] [--limit N] [--start N] [--delay S] [--include-cover \| --no-include-cover] [--skip-existing \| --no-skip-existing] [--quiet]` | Send prompts to the provider from `book.yaml`, download into `input/` | Provider/model/style come from `book.yaml`, not flags. Already-present pages in `input/` are skipped by default (`--no-skip-existing` forces regeneration). Appends a "no solid black fills" instruction unless disabled. `--start` resumes an interrupted run. `--quiet` writes requests to `request.json` instead of sending (also via `QUIET=true` env). |
+| 4 | `python kdp.py regenerate <book> <page...> [--dry-run] [--quiet]` | Re-generate specific images from their prompts, overwriting `input/` | `25` matches `025.md`; `cover` matches `cover.md`. Same settings as `generate`. `--quiet` writes requests to `request.json` instead of sending. |
+| 5 | `python kdp.py build <book>` | Full pipeline → `output/interior.pdf`, `output/cover.pdf` (KDP wrap), `cover_front.pdf`, `cover.png`, `interior.zip`, `manifest.json`, `qa/` | Wipes `work/`, `output/`, `qa/` first; never touches `input/`. Exit 0 = PASS/WARNING, 1 = FAILED. |
+| 6 | `python kdp.py validate <book>` | Check source images + existing PDF, no rebuild | Read-only; needs an existing `book.yaml`. |
+| 7 | `python kdp.py status <book>` | Show config, page counts and last QA status | Read-only; useful before/after every step. |
+| 8 | `python kdp.py metadata <book> [--force]` | Generate `books/<name>/metadata.md` for the KDP listing | Without `--force`, an existing file is kept. Run after a clean build. |
+| 9 | `python kdp.py clean <book>` | Remove `work/`, `output/`, `qa/` | Never touches `input/`, prompts or config. |
 | — | `python -m unittest discover tests` | Run the test suite | No API calls; ~1 second. |
 
 Detailed explanations: [Generating page prompts](#generating-page-prompts),
@@ -324,7 +350,7 @@ copy-paste.
 
 ```yaml
 generate:
-  provider: recraft   # or: firefly
+  provider: recraft
   monochrome: true    # threshold interior pages to pure black/white; cover stays color
 ```
 
@@ -365,20 +391,6 @@ ratio to `trim_size`), and `RECRAFT_STYLE_ID` reuses a custom Recraft style
 across pages. `build`/`validate` flag any source under
 `source_resolution.min_dpi` (200 by default), so raw 1K pages can't silently
 ship in a book.
-
-### Firefly
-
-Official, documented Adobe API. Set `generate.provider: firefly` in
-`book.yaml`. Needs a Firefly Services credential from the [Adobe Developer
-Console](https://developer.adobe.com/console): copy `.env.example` to
-`.env` and fill in `FIREFLY_CLIENT_ID` / `FIREFLY_CLIENT_SECRET`.
-
-```
-python kdp.py generate books/my-book --dry-run --limit 3
-python kdp.py generate books/my-book
-```
-
-`python kdp.py firefly books/my-book` still works as a legacy alias.
 
 ### Regenerating a single image
 
@@ -483,10 +495,11 @@ line_art:
   hollow_fill_in: 0.07    # min fill width ~0.14in
   hollow_outline_in: 0.04 # thickness of the outline kept
   border:
-    enabled: false        # draw a rounded-corner frame around the scene
-    width_in: 0.06        # border line thickness in inches
-    padding_in: 0.15      # gap between artwork and inner edge of border
-    corner_radius_in: 0.20  # corner radius of the frame
+    enabled: false        # draw a rounded-corner frame at build time
+    margin_in: 0.10       # gap from page edge to outer edge of border
+    width_in: 0.08        # border line thickness in inches
+    padding_in: 0.20      # gap between inner edge of border and artwork
+    corner_radius_in: 0.25  # corner radius of the frame
 
 blank_page:
   action: warning        # warning | fail
@@ -501,7 +514,7 @@ output:
   pdf: true
   zip: true
 generate:
-  provider: recraft      # recraft | firefly — no CLI flag needed
+  provider: recraft      # no CLI flag needed
   monochrome: false      # true = pure black/white interiors (cover stays color)
   no_solid_fills: true   # outlines only; never fill shapes solid black
                          # Recraft model/size/style/upscale live in .env

@@ -147,29 +147,9 @@ def _color_section(color_mode: str) -> str:
     return "full color illustration."
 
 
-def _negative_section(border_enabled: bool = False) -> str:
+def _negative_section() -> str:
     """Things that must never appear in a coloring-page image."""
-    base = "no text, no watermark, no signature, no logo, no frame"
-    if border_enabled:
-        return base + "."
-    return base + ", no border."
-
-
-def _border_section(border_enabled: bool, border_style: str) -> str:
-    """Border frame instructions for the image generator."""
-    if not border_enabled:
-        return ""
-    if border_style:
-        # Avoid double "style style" if border_style already ends with "style".
-        suffix = "" if border_style.rstrip().endswith(" style") else " style"
-        style_hint = f" in a {border_style}{suffix}"
-    else:
-        style_hint = ""
-    return (
-        f"draw a rounded-corner border frame around the coloring scene{style_hint}. "
-        f"The frame should be clean and bold, enclosing the artwork with rounded "
-        f"corners. Leave white space inside the frame for the coloring scene."
-    )
+    return "no text, no watermark, no signature, no logo, no frame, no border."
 
 
 def render_prompt(
@@ -185,8 +165,6 @@ def render_prompt(
     no_solid_fills: bool = True,
     color_mode: str = "grayscale",
     closed_outlines: bool = True,
-    border_enabled: bool = False,
-    border_style: str = "",
 ) -> str:
     """Render one scaffolded page prompt with a [SUBJECT] placeholder.
 
@@ -211,14 +189,10 @@ def render_prompt(
         pairs.append(("Anatomy", _anatomy_section()))
     pairs.append(("Fills", _fills_section(no_solid_fills)))
     pairs.append(("Color", _color_section(color_mode)))
-    pairs.append(("Negative", _negative_section(border_enabled=border_enabled)))
+    pairs.append(("Negative", _negative_section()))
 
     if negative_prompt:
         pairs.append(("Negative prompt", negative_prompt))
-
-    border_text = _border_section(border_enabled, border_style)
-    if border_text:
-        pairs.append(("Border", border_text))
 
     # Least essential — trimmed first if over budget.
     for label, key in (
@@ -249,12 +223,12 @@ def _cover_title_section(title: str, cover_title_style: str) -> str:
     )
 
 
-def _cover_negative_section(cover_title_text: bool, border_enabled: bool = False) -> str:
+def _cover_negative_section(cover_title_text: bool) -> str:
     """Negative constraints for cover — omits 'no text' when title is rendered on cover."""
-    base = "no watermark, no signature, no logo, no frame"
-    if border_enabled:
-        return base + "."
-    return base + ", no border."
+    base = "no watermark, no signature, no logo, no frame, no border."
+    if cover_title_text:
+        return base
+    return "no text, " + base
 
 
 def render_cover_prompt(
@@ -269,8 +243,6 @@ def render_cover_prompt(
     negative_prompt: str = "",
     cover_title_text: bool = False,
     cover_title_style: str = "",
-    border_enabled: bool = False,
-    border_style: str = "",
 ) -> str:
     """Render the front-cover scaffolded prompt.
 
@@ -299,14 +271,10 @@ def render_cover_prompt(
     else:
         pairs.append(("Layout", "keep the top area clear and uncluttered for the book title to be added later; no words, letters or numbers anywhere in the artwork"))
 
-    pairs.append(("Negative", _cover_negative_section(cover_title_text, border_enabled=border_enabled)))
+    pairs.append(("Negative", _cover_negative_section(cover_title_text)))
 
     if negative_prompt:
         pairs.append(("Negative prompt", negative_prompt))
-
-    border_text = _border_section(border_enabled, border_style)
-    if border_text:
-        pairs.append(("Border", border_text))
 
     # Least essential — trimmed first if over budget.
     for label, key in (
@@ -360,10 +328,6 @@ def generate_prompts(book_dir: Path, config: BookConfig, force: bool = False) ->
     negative_prompt = str(config.prompt_negative)
     no_solid_fills = bool(config.generate.get("no_solid_fills", True))
     closed_outlines = bool(config.line_art.get("closed_outlines", True))
-    # Border frame settings from line_art.border in book.yaml.
-    border_cfg = config.raw.get("line_art", {}).get("border", {}) if config.raw else {}
-    border_enabled = bool(border_cfg.get("enabled", False))
-    border_style = str(border_cfg.get("border_style", ""))
 
     for i in range(1, total + 1):
         path = prompts_dir / f"{i:0{digits}d}.md"
@@ -383,8 +347,6 @@ def generate_prompts(book_dir: Path, config: BookConfig, force: bool = False) ->
                 no_solid_fills=no_solid_fills,
                 color_mode=config.color_mode,
                 closed_outlines=closed_outlines,
-                border_enabled=border_enabled,
-                border_style=border_style,
             ),
             encoding="utf-8",
         )
@@ -412,10 +374,6 @@ def generate_cover_prompt(book_dir: Path, config: BookConfig, force: bool = Fals
     negative_prompt = str(config.prompt_negative)
     cover_title_text = bool(config.cover_title_text)
     cover_title_style = str(config.cover_title_style)
-    # Border frame settings from line_art.border in book.yaml.
-    border_cfg = config.raw.get("line_art", {}).get("border", {}) if config.raw else {}
-    border_enabled = bool(border_cfg.get("enabled", False))
-    border_style = str(border_cfg.get("border_style", ""))
 
     path.write_text(
         render_cover_prompt(
@@ -429,8 +387,6 @@ def generate_cover_prompt(book_dir: Path, config: BookConfig, force: bool = Fals
             negative_prompt=negative_prompt,
             cover_title_text=cover_title_text,
             cover_title_style=cover_title_style,
-            border_enabled=border_enabled,
-            border_style=border_style,
         ),
         encoding="utf-8",
     )
@@ -455,10 +411,6 @@ def generate_cover_back_prompt(book_dir: Path, config: BookConfig, force: bool =
     anatomy_guardrails = bool(config.prompt_anatomy_guardrails)
     quality_boost = bool(config.prompt_quality_boost)
     negative_prompt = str(config.prompt_negative)
-    # Border frame settings from line_art.border in book.yaml.
-    border_cfg = config.raw.get("line_art", {}).get("border", {}) if config.raw else {}
-    border_enabled = bool(border_cfg.get("enabled", False))
-    border_style = str(border_cfg.get("border_style", ""))
 
     # Order matters: most important constraints first, least essential last.
     parts: list[tuple[str, str]] = [
@@ -470,14 +422,10 @@ def generate_cover_back_prompt(book_dir: Path, config: BookConfig, force: bool =
     if anatomy_guardrails:
         parts.append(("Anatomy", _anatomy_section()))
     parts.append(("Layout", "keep the artwork full-bleed to the edges; no words, letters or numbers anywhere"))
-    parts.append(("Negative", _negative_section(border_enabled=border_enabled)))
+    parts.append(("Negative", _negative_section()))
 
     if negative_prompt:
         parts.append(("Negative prompt", negative_prompt))
-
-    border_text = _border_section(border_enabled, border_style)
-    if border_text:
-        parts.append(("Border", border_text))
 
     # Least essential — trimmed first if over budget.
     for label, key in (

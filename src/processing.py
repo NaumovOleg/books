@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PIL import Image, ImageChops, ImageFilter
+from PIL import Image, ImageChops, ImageDraw, ImageFilter
 
 from .config import BookConfig
 
@@ -102,6 +102,142 @@ def hollow_large_fills(
     # Lighter() takes the brighter of the two: the hollow core becomes white.
     hollowed = ImageChops.lighter(bw, interior)
     return hollowed.convert("RGB")
+
+
+def _draw_filled_rounded_rectangle(
+    draw: ImageDraw.ImageDraw,
+    x0: int,
+    y0: int,
+    x1: int,
+    y1: int,
+    radius: int,
+    fill: tuple[int, int, int] = (0, 0, 0),
+) -> None:
+    """Draw a filled rounded rectangle.
+
+    Pillow's ImageDraw has no rounded_rectangle in older versions, so the
+    shape is built from a center rectangle, two side rectangles, and four
+    corner pieslices. Deterministic — no randomness, no external assets.
+    """
+    radius = max(0, min(radius, (x1 - x0) // 2, (y1 - y0) // 2))
+    if radius == 0:
+        draw.rectangle([x0, y0, x1, y1], fill=fill)
+        return
+    # Center band
+    draw.rectangle([x0 + radius, y0, x1 - radius, y1], fill=fill)
+    # Side bands
+    draw.rectangle([x0, y0 + radius, x0 + radius, y1 - radius], fill=fill)
+    draw.rectangle([x1 - radius, y0 + radius, x1, y1 - radius], fill=fill)
+    # Corners
+    draw.pieslice([x0, y0, x0 + 2 * radius, y0 + 2 * radius], 180, 270, fill=fill)           # top-left
+    draw.pieslice([x1 - 2 * radius, y0, x1, y0 + 2 * radius], 270, 360, fill=fill)           # top-right
+    draw.pieslice([x0, y1 - 2 * radius, x0 + 2 * radius, y1], 90, 180, fill=fill)            # bottom-left
+    draw.pieslice([x1 - 2 * radius, y1 - 2 * radius, x1, y1], 0, 90, fill=fill)              # bottom-right
+
+
+def _draw_filled_rounded_rectangle(
+    draw: ImageDraw.ImageDraw,
+    x0: int,
+    y0: int,
+    x1: int,
+    y1: int,
+    radius: int,
+    fill: tuple[int, int, int] = (0, 0, 0),
+) -> None:
+    """Draw a filled rounded rectangle.
+
+    Pillow's ImageDraw has no rounded_rectangle in older versions, so the
+    shape is built from a center rectangle, two side rectangles, and four
+    corner pieslices. Deterministic — no randomness, no external assets.
+    """
+    radius = max(0, min(radius, (x1 - x0) // 2, (y1 - y0) // 2))
+    if radius == 0:
+        draw.rectangle([x0, y0, x1, y1], fill=fill)
+        return
+    # Center band
+    draw.rectangle([x0 + radius, y0, x1 - radius, y1], fill=fill)
+    # Side bands
+    draw.rectangle([x0, y0 + radius, x0 + radius, y1 - radius], fill=fill)
+    draw.rectangle([x1 - radius, y0 + radius, x1, y1 - radius], fill=fill)
+    # Corners
+    draw.pieslice([x0, y0, x0 + 2 * radius, y0 + 2 * radius], 180, 270, fill=fill)           # top-left
+    draw.pieslice([x1 - 2 * radius, y0, x1, y0 + 2 * radius], 270, 360, fill=fill)           # top-right
+    draw.pieslice([x0, y1 - 2 * radius, x0 + 2 * radius, y1], 90, 180, fill=fill)            # bottom-left
+    draw.pieslice([x1 - 2 * radius, y1 - 2 * radius, x1, y1], 0, 90, fill=fill)              # bottom-right
+
+
+def apply_border_to_image(
+    img: Image.Image,
+    config: BookConfig,
+) -> Image.Image:
+    """Draw a rounded-corner border frame around an image (page or cover).
+
+    The border is drawn as a clean ring inset from the page edge by
+    ``margin_in`` (white gap between page edge and border) with ``padding_in``
+    white gap between border and artwork. Built using a mask so corners are
+    perfectly rounded with no filled black sectors bleeding into the padding.
+
+    Operates on the in-memory image only — input/ is never modified.
+
+    Returns a new Image with the border drawn on it (or the same image if
+    the border is disabled).
+    """
+    border_enabled = bool(getattr(config, "border_enabled", False))
+    if not border_enabled:
+        return img
+
+    canvas_w, canvas_h = img.size
+    border_margin_px = max(1, round(float(config.border_margin_in) * config.dpi))
+    border_w_px = max(1, round(float(config.border_width_in) * config.dpi))
+    corner_r_px = max(1, round(float(config.border_corner_radius_in) * config.dpi))
+    # Cap the corner radius so it never exceeds half the image dimension.
+    corner_r_px = min(corner_r_px, canvas_w // 2, canvas_h // 2)
+
+    page = img.convert("RGB").copy()
+
+    # Build a mask: white where the border should be drawn, black everywhere
+    # else. Then paint black onto the page through this mask.
+    mask = Image.new("L", (canvas_w, canvas_h), 0)
+    mask_draw = ImageDraw.Draw(mask)
+
+    # Outer edge of border (inset from page edge by margin)
+    outer_x0 = border_margin_px
+    outer_y0 = border_margin_px
+    outer_x1 = canvas_w - border_margin_px - 1
+    outer_y1 = canvas_h - border_margin_px - 1
+
+    # Draw outer rounded rectangle (white in mask = "draw border here")
+    _draw_filled_rounded_rectangle(
+        mask_draw,
+        outer_x0,
+        outer_y0,
+        outer_x1,
+        outer_y1,
+        corner_r_px,
+        fill=255,
+    )
+    # Draw inner cutout (black in mask = "don't draw border here")
+    inner_x0 = outer_x0 + border_w_px
+    inner_y0 = outer_y0 + border_w_px
+    inner_x1 = outer_x1 - border_w_px
+    inner_y1 = outer_y1 - border_w_px
+    inner_r = max(0, corner_r_px - border_w_px)
+    if inner_x1 > inner_x0 and inner_y1 > inner_y0:
+        _draw_filled_rounded_rectangle(
+            mask_draw,
+            inner_x0,
+            inner_y0,
+            inner_x1,
+            inner_y1,
+            inner_r,
+            fill=0,
+        )
+
+    # Paint black border onto page through mask
+    border_color = Image.new("RGB", (canvas_w, canvas_h), (0, 0, 0))
+    page.paste(border_color, (0, 0), mask)
+
+    return page
 
 
 def solid_black_fraction(
@@ -207,14 +343,30 @@ def process_image(img: Image.Image, config: BookConfig) -> ProcessedPage:
     # page (then we scale up and warn, since print quality will suffer).
     src_w, src_h = artwork.size
 
-    # Artwork is contained inside a smaller "content" rectangle. The final
-    # page canvas is unchanged; the white border keeps content away from the
-    # trim edge so a printer's cut can't eat into the illustration. Use the
-    # combined KDP safe margin + extra build-time margin for interiors; cover
-    # processing can pass a config with extra_safe_margin_in=0.
-    margin_px = round(float(config.content_margin_in) * config.dpi)
-    usable_w = max(1, canvas_w - 2 * margin_px)
-    usable_h = max(1, canvas_h - 2 * margin_px)
+    # If a border frame is enabled, the artwork must fit inside the frame's
+    # inner edge (border width + padding from each side). Otherwise use the
+    # standard KDP safe margins.
+    border_enabled = bool(getattr(config, "border_enabled", False))
+    if border_enabled:
+        border_margin_px = max(1, round(float(config.border_margin_in) * config.dpi))
+        border_w_px = max(1, round(float(config.border_width_in) * config.dpi))
+        padding_px = max(1, round(float(config.border_padding_in) * config.dpi))
+        inset_px = border_margin_px + border_w_px + padding_px
+        usable_w = max(1, canvas_w - 2 * inset_px)
+        usable_h = max(1, canvas_h - 2 * inset_px)
+        inner_x0 = inset_px
+        inner_y0 = inset_px
+    else:
+        # Artwork is contained inside a smaller "content" rectangle. The final
+        # page canvas is unchanged; the white border keeps content away from the
+        # trim edge so a printer's cut can't eat into the illustration. Use the
+        # combined KDP safe margin + extra build-time margin for interiors; cover
+        # processing can pass a config with extra_safe_margin_in=0.
+        margin_px = round(float(config.content_margin_in) * config.dpi)
+        usable_w = max(1, canvas_w - 2 * margin_px)
+        usable_h = max(1, canvas_h - 2 * margin_px)
+        inner_x0 = margin_px
+        inner_y0 = margin_px
 
     scale = min(usable_w / src_w, usable_h / src_h)
     new_w = max(1, round(src_w * scale))
@@ -250,9 +402,13 @@ def process_image(img: Image.Image, config: BookConfig) -> ProcessedPage:
 
     page = Image.new("RGB", (canvas_w, canvas_h), (255, 255, 255))
 
-    # Paste the artwork centered on the white canvas.
-    offset = ((canvas_w - new_w) // 2, (canvas_h - new_h) // 2)
-    page.paste(resized, offset)
+    # Paste the artwork inside the inner content area (inside the frame when
+    # border is enabled), centered with any leftover space as white padding.
+    inner_w = max(1, usable_w)
+    inner_h = max(1, usable_h)
+    offset_x = inner_x0 + (inner_w - new_w) // 2
+    offset_y = inner_y0 + (inner_h - new_h) // 2
+    page.paste(resized, (offset_x, offset_y))
 
     # Optional: hollow out solid-black fills so the page stays colorable.
     # Only for grayscale interiors; covers (rgb) are left untouched.
@@ -263,6 +419,11 @@ def process_image(img: Image.Image, config: BookConfig) -> ProcessedPage:
             outline=max(1, round(float(line_art.get("hollow_outline_in", 0.04)) * config.dpi)),
             threshold=int(line_art.get("threshold", 170)),
         )
+
+    # Draw the rounded-corner border frame LAST, after all other processing,
+    # so hollow_fills or edge enhancement never erase it. input/ is untouched.
+    if border_enabled:
+        page = apply_border_to_image(page, config)
 
     fraction = nonwhite_fraction(page)
 

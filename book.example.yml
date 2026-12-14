@@ -151,7 +151,7 @@ kdp:
 # prompt by `python kdp.py prompts`; model/size/style/upscale for Recraft
 # live in .env, not here).
 generate:
-  provider: recraft     # recraft | firefly
+  provider: recraft     # only provider supported
   monochrome: true      # threshold generated INTERIOR pages to B&W PNGs
   no_solid_fills: true  # outlines only; never fill shapes solid black
   prompt_anatomy_guardrails: true   # prevent artifacts like extra hands/fingers

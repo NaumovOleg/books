@@ -64,13 +64,13 @@ in `book.yaml`'s `generate:` section (inherited from `config/defaults.yaml`):
 And `line_art.closed_outlines` (default `true`) adds "no gaps in linework"
 to the Technical section so paint won't leak through open contours.
 
-And `line_art.border` (default `enabled: false`) controls whether the
-cover/page prompt asks the image generator to draw a rounded-corner border
-frame around the coloring scene. When `true`, a `Border:` section is added
-to every prompt (interior pages and cover) with the style hint from
-`line_art.border.border_style` (e.g. "rounded corners, thick clean frame,
-cozy Christmas style"). The generator draws the border itself — nothing is
-applied programmatically at build time, so `input/` is never modified.
+And `line_art.border` (default `enabled: false`) controls whether a
+rounded-corner border frame is drawn at build time. When `true`, the
+generator draws only the coloring scene (no border in the prompt), and
+`kdp.py build` draws an identical rounded-corner frame on every page,
+shrinking the artwork to fit inside it with `padding_in` gap. The border
+thickness is `width_in` and corner radius is `corner_radius_in`. This is
+applied programmatically — `input/` is never modified.
 
 And `generate.cover_title_text` (default `false`) controls whether the
 cover prompt asks the image generator to render the book title stylized on
@@ -93,8 +93,7 @@ Technical: clean bold closed outlines, no gaps in linework, pure white backgroun
 Anatomy: correct anatomy — exactly two hands, proper fingers and toes, no extra limbs, no distorted faces, no merged body parts.
 Fills: outlines only — no solid black fills, no silhouettes; all interiors stay white and colorable.
 Color: black-and-white line art only — no color, no gradients, no shading.
-Negative: no text, no watermark, no signature, no logo, no frame[. or , no border if border disabled].
-Border: draw a rounded-corner border frame around the coloring scene in a <border_style> style. The frame should be clean and bold, enclosing the artwork with rounded corners. Leave white space inside the frame for the coloring scene.  [only when line_art.border.enabled: true]
+Negative: no text, no watermark, no signature, no logo, no frame, no border.
 Character style: <consistency.character_style>.
 Line style: <consistency.line_style>.
 Complexity: <consistency.complexity>.

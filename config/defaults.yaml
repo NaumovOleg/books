@@ -26,8 +26,8 @@ safe_margin_in: 0.25
 extra_safe_margin_in: 0.05
 cover_bleed_in: 0.125
 
-cover_back: ""        # plain white back unless a file is set in book.yaml
-cover_spine_in: 0.0   # 0 = derive from kdp.paper_type and page count
+cover_back: "" # plain white back unless a file is set in book.yaml
+cover_spine_in: 0.0 # 0 = derive from kdp.paper_type and page count
 
 # Line-art crispness / hollowing (applied at build time, input/ untouched).
 line_art:
@@ -42,13 +42,17 @@ line_art:
   hollow_fills: false
   hollow_fill_in: 0.05
   hollow_outline_in: 0.035
-  closed_outlines: true   # require closed outlines — no gaps in linework
-  # Border frame for the image generator to draw (not applied programmatically).
-  # When enabled, the prompt asks the generator to draw a rounded-corner border
-  # around the coloring scene.
+  closed_outlines: true # require closed outlines — no gaps in linework
+  # Border frame added programmatically at build time (input/ is never
+  # modified). When enabled, the generator draws only the coloring scene and
+  # the build step draws an identical rounded-corner frame on every page,
+  # shrinking the artwork to fit inside it with padding.
   border:
-    enabled: false        # ask the AI generator to draw a border frame
-    border_style: "rounded corners, thick clean frame"  # style hint for the generator
+    enabled: false # draw rounded-corner frame at build time (interior pages only)
+    margin_in: 0.40 # gap from page edge to outer edge of border
+    width_in: 0.08 # border line thickness in inches
+    padding_in: 0 # gap between inner edge of border and artwork
+    corner_radius_in: 0.45 # corner radius of the frame
 
 blank_page:
   action: warning
@@ -86,18 +90,18 @@ cover_text:
 # --- Image generation ------------------------------------------------------
 
 generate:
-  provider: recraft     # recraft | firefly
-  monochrome: true      # threshold generated INTERIOR pages to B&W PNGs
-  no_solid_fills: true  # append "outlines only, no solid black fills"
+  provider: recraft # recraft | firefly
+  monochrome: true # threshold generated INTERIOR pages to B&W PNGs
+  no_solid_fills: true # append "outlines only, no solid black fills"
   # Prompt quality controls — added to every scaffolded page prompt.
-  prompt_anatomy_guardrails: true   # correct anatomy: two hands, proper fingers, no extra limbs
-  prompt_quality_boost: true        # quality keywords: clean bold closed outlines, crisp line art
-  prompt_negative: ""               # optional negative prompt (generators that support it)
+  prompt_anatomy_guardrails: true # correct anatomy: two hands, proper fingers, no extra limbs
+  prompt_quality_boost: true # quality keywords: clean bold closed outlines, crisp line art
+  prompt_negative: "" # optional negative prompt (generators that support it)
   # Cover title rendering. When true, the cover prompt asks the image
   # generator to draw the book title stylized on the cover art. When false
   # (default), the cover is generated without words and kdp.py build draws
   # the title deterministically via cover_text (reliable spelling).
   # If you enable this, consider setting cover_text.enabled: false to avoid
   # double text on the cover.
-  cover_title_text: false           # ask generator to render title on cover
-  cover_title_style: ""             # optional typography hint, e.g. "playful bubble letters", "elegant serif", "hand-drawn chalk"
+  cover_title_text: false # ask generator to render title on cover
+  cover_title_style: "" # optional typography hint

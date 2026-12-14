@@ -10,15 +10,71 @@
 | Команда | Что делает | Флаги и примечания |
 |---|---|---|
 | `prompts <book_dir>` | Создаёт заготовки промптов `prompts/001.md … NNN.md` и `cover.md` из `book.yaml` | `--force` перезаписывает промпты и удаляет пронумерованные файлы сверх нового `page_count` (по умолчанию — нет). При первом запуске создаёт `book.yaml` и папки `input/work/output/qa` |
-| `generate <book_dir>` | Отправляет промпты выбранному провайдеру и скачивает картинки в `input/` | `--dry-run`, `--limit N`, `--start N` (продолжить со страницы N), `--delay S`, `--include-cover` / `--no-include-cover`. Провайдер — из `book.yaml` (`generate.provider`), модель/качество Recraft — из `.env`, флагов нет |
-| `regenerate <book_dir> <страница...>` | Перегенерирует конкретные картинки из их промптов, перезаписывая `input/` | `--dry-run`. `25` найдёт `025.md`, `cover` — `cover.md`. Настройки те же, что у `generate` |
+| `create-style <book_dir>` | Создаёт стиль Recraft из картинок в `references/` и сохраняет его `id` в `style.json` | `--model M` (по умолчанию `recraftv4_styles`), `--match flexible\|precise`. Загружает все PNG/JPG/WEBP из `books/<name>/references/` в Recraft `/v1/styles` |
+| `generate <book_dir>` | Отправляет промпты Recraft и скачивает картинки в `input/` | `--dry-run`, `--limit N`, `--start N` (продолжить со страницы N), `--delay S`, `--include-cover` / `--no-include-cover`, `--quiet`. Провайдер — из `book.yaml` (только `recraft`), модель/качество — из `.env`, стиль — из `style.json` или `references/` |
+| `regenerate <book_dir> <страница...>` | Перегенерирует конкретные картинки из их промптов, перезаписывая `input/` | `--dry-run`, `--quiet`. `25` найдёт `025.md`, `cover` — `cover.md`. Настройки те же, что у `generate` |
 | `build <book_dir>` | Полный пайплайн: `input/` → `output/interior.pdf`, `cover.pdf` (разворот для KDP), `cover_front.pdf`, `cover.png`, `interior.zip`, `manifest.json`, `qa/` | Перед сборкой удаляет `work/`, `output/`, `qa/`. `input/` не трогает. Код 0 = PASS/WARNING, 1 = FAILED |
 | `validate <book_dir>` | Проверяет исходники и уже собранный PDF, ничего не пересобирает | Только чтение; нужен существующий `book.yaml` |
 | `status <book_dir>` | Показывает конфиг, количество страниц и последний статус QA | Только чтение; удобно вызывать до/после каждого шага |
 | `metadata <book_dir>` | Пишет `books/<name>/metadata.md` — шпаргалку для формы KDP | `--force` перезаписывает существующий файл. Запускать после чистой сборки |
 | `clean <book_dir>` | Удаляет `work/`, `output/`, `qa/` | `input/`, промпты и конфиг не трогает |
-| `firefly <book_dir> [...]` | Устаревший алиас `generate` | Провайдер всё равно берётся из `book.yaml`; лучше использовать `generate` |\n| `process_single_image <image_path> [book_name]` | Тестовый скрипт, обрабатывает одну фотографию и сохраняет её в `tmp/input/` | `--dry-run` (опционально, пока не добавлен) |
 | `python -m unittest discover tests` | Запускает тесты | Без сетевых вызовов, ~1 секунда |
+
+## Стиль через references/ (новое)
+
+Вместо одного параметра `style_reference` в `book.yaml`, все референс-картинки
+теперь кладутся в папку `books/<имя>/references/`:
+
+```
+books/my-book/
+├── references/
+│   ├── ref-01.png   ← референс стиля 1
+│   ├── ref-02.jpg   ← референс стиля 2
+│   └── ref-03.webp  ← референс стиля 3 (до 10 шт., 64 МБ всего)
+├── book.yaml
+└── prompts/
+```
+
+Рабочий процесс для консистентного стиля на всех страницах:
+
+1. Положите референс-картинки (PNG/JPG/WEBP) в `books/my-book/references/`
+   (до 10 изображений, суммарно до 64 МБ, каждая до 20 МБ).
+2. Создайте стиль один раз:
+   ```
+   python kdp.py create-style books/my-book
+   ```
+   Это загружает все картинки из `references/` в Recraft `/v1/styles`
+   и сохраняет `style_id` в `books/my-book/style.json`.
+3. Генерируйте страницы:
+   ```
+   python kdp.py generate books/my-book
+   ```
+   Каждый запрос передаёт сохранённый `style_id` — картинки не
+   перезагружаются, за создание стиля не взимается повторная плата
+   ($0.005 за запрос экономится).
+4. Если добавили или убрали референсы — снова запустите `create-style`,
+   чтобы обновить `style.json`.
+
+Когда `references/` не пуст и `RECRAFT_MODEL` не задан в `.env`, конвейер
+автоматически переключается на `recraftv4_styles` — dédiрованную модель
+Recraft для консистентности стиля (1K, ~$0.035 за страницу).
+
+## QUIET-режим (отладка без сетевых запросов)
+
+Переменная окружения `QUIET=true` (или флаг `--quiet`) отключает отправку
+запросов на сервер Recraft. Вместо этого все запросы сериализуются в
+`books/<имя>/request.json`:
+
+```
+QUIET=true python kdp.py generate books/my-book
+# или
+python kdp.py generate books/my-book --quiet
+python kdp.py regenerate books/my-book 25 --quiet
+```
+
+В `request.json` сохраняется массив объектов с `page`, `url`, `method`,
+`headers`, `body`, `content_type`, `style_reference_files`, `model`, `size`,
+`upscale` — можно проверить, какие бы запросы ушли, не тратя crédits Recraft.
 
 ## Флоу: каждый шаг вручную, по порядку
 
@@ -33,10 +89,10 @@ pip install -r requirements.txt
 cp .env.example .env               # только для generate / regenerate
 ```
 
-В `.env` заполните токен выбранного провайдера (`RECRAFT_API_TOKEN` либо
-`FIREFLY_CLIENT_ID` / `FIREFLY_CLIENT_SECRET`). Для Recraft там же лежат
-`RECRAFT_MODEL`, `RECRAFT_UPSCALE`, `RECRAFT_IMAGE_SIZE`, `RECRAFT_STYLE_ID`
-(скопируйте блок из `.env.example`; по умолчанию дешёвый 1K + crisp upscale).
+В `.env` заполните `RECRAFT_API_TOKEN` (токен Recraft). Там же лежат
+`RECRAFT_MODEL`, `RECRAFT_UPSCALE`, `RECRAFT_IMAGE_SIZE` (скопируйте блок
+из `.env.example`; по умолчанию дешёвый 1K + crisp upscale).
+`QUIET=true` включает отладочный режим без сетевых запросов.
 
 ### Шаг 1. Создать книгу и настроить `book.yaml`
 
@@ -51,9 +107,7 @@ python kdp.py prompts books/my-book
 - `title`, `description`, `style` — содержание и стиль;
 - `page_count.min` и `page_count.max` — оба равны точному числу страниц, например `40`;
 - `cover: "cover.png"` — если нужна отдельная цветная обложка;
-- `generate.provider: recraft` (или `firefly`) — только провайдер. Модель,
-  размер, стиль и апскейл Recraft задаются в `.env` (дешёвый комбо: 1K + crisp
-  upscale, ~$0.039 за страницу);
+- `generate.provider: recraft` — провайдер (сейчас только Recraft);
 - `source_resolution` — минимальное эффективное DPI исходника на печатной
   области (по умолчанию 200, `warning`); старые 1K-страницы попадут в QA;
 - `safe_margin_in: 0.25` и `extra_safe_margin_in: 0.05` — внутренний рисунок
@@ -62,8 +116,7 @@ python kdp.py prompts books/my-book
   обложки;
 - `cover_back` — файл задней обложки в `input/` (пусто = белая), `cover_spine_in`
   (0 = авто) и `kdp.paper_type: white|cream|color` для ширины корешка;
-- `cover_text` — название, которое будет нарисовано на обложке (`author: false`
-  убирает имя автора с обложки);
+- `cover_text` — название, которое будет нарисовано на обложке;
 - `line_art` — опционально: `enhance: true` делает линии чётче, если исходники
   низкого разрешения. `antialias_blur: 1.0` сглаживает ступеньки после порога,
   чтобы линии не выглядели пиксельными (0 = без сглаживания, больше — мягче).
@@ -98,7 +151,7 @@ grep -R '\[SUBJECT' books/my-book/prompts/     # пусто = все запол�
 
 ```yaml
 generate:
-  provider: recraft   # или firefly — единственное место переключения
+  provider: recraft
 ```
 
 Флага `--recraft` / `--firefly` больше нет. Качество Recraft — в `.env`:
@@ -107,16 +160,23 @@ generate:
 RECRAFT_MODEL=recraftv4_1     # дешёвая 1K-модель ($0.035)
 RECRAFT_UPSCALE=crisp         # + $0.004 => ~3018x4096 (~382 DPI)
 RECRAFT_IMAGE_SIZE=3:4        # пусто = вывести из trim_size
-RECRAFT_STYLE_ID=             # опциональный стиль
+QUIET=true                    # опционально: не слать запросы, писать request.json
 ```
 
-По умолчанию дешёвый комбо: `recraftv4_1` выдаёт 896x1216, затем crisp upscale
-Recraft ($\approx$ 3018x4096, ~382 эффективных DPI на области 8.5x11 с отступом
-0.30 in). Это $\approx$ $0.039 за страницу вместо $0.21 у 2K Pro. Сырой 1K без
-апскейла (~113 DPI) `build`/`validate` помечают как `low_resolution`.
-`RECRAFT_MODEL=recraftv4_1_pro` даёт нативный 2K, но в ~6 раз дороже.
+Если в `references/` есть картинки и `RECRAFT_MODEL` не задан, конвейер
+сам переключится на `recraftv4_styles` для консистентности стиля.
 
-### Шаг 4. Сгенерировать картинки
+### Шаг 4. Создать стиль (если нужна консистентность)
+
+```
+python kdp.py create-style books/my-book
+```
+
+Загружает все картинки из `references/` в Recraft `/v1/styles` и сохраняет
+`style_id` в `style.json`. Можно указать `--match precise` для точного
+следования стилю (по умолчанию `flexible`).
+
+### Шаг 5. Сгенерировать картинки
 
 ```
 python kdp.py generate books/my-book --dry-run --limit 3   # проверка без запросов
@@ -129,18 +189,19 @@ python kdp.py generate books/my-book                       # весь компл
 python kdp.py generate books/my-book --start 25
 ```
 
-### Шаг 5. Исправить неудачную картинку (повторять по нужде)
+### Шаг 6. Исправить неудачную картинку (повторять по нужде)
 
 ```
 python kdp.py regenerate books/my-book 25       # переделает prompts/025.md
 python kdp.py regenerate books/my-book cover
 python kdp.py regenerate books/my-book 025 031 --dry-run
+python kdp.py regenerate books/my-book 25 --quiet   # только запись в request.json
 ```
 
 Перезаписывается только указанный файл в `input/`; остальные страницы не
-трогаются.
+трогаются. Стиль берётся из `style.json` (если есть) или из `references/`.
 
-### Шаг 6. Собрать PDF
+### Шаг 7. Собрать PDF
 
 ```
 python kdp.py build books/my-book
@@ -161,7 +222,7 @@ extra_safe_margin_in` (0.25 + 0.05 = 0.30 in) от обреза — добаво
 - код `0` — PDF готов (PASS или WARNING);
 - код `1` — FAILED, годного файла нет.
 
-### Шаг 7. Проверить результат
+### Шаг 8. Проверить результат
 
 ```
 python kdp.py status books/my-book              # конфиг + последний QA
@@ -169,11 +230,11 @@ python kdp.py validate books/my-book            # проверка без пер
 open books/my-book/qa/report.html               # миниатюры всех страниц
 ```
 
-При WARNING/FAILED — вернитесь к шагу 5 (исправить страницу) или шагу 1
+При WARNING/FAILED — вернитесь к шагу 6 (исправить страницу) или шагу 1
 (исправить `page_count`) и пересоберите. Повторяйте, пока статус не станет
 **PASS**.
 
-### Шаг 8. Описание для KDP
+### Шаг 9. Описание для KDP
 
 ```
 python kdp.py metadata books/my-book
@@ -187,7 +248,7 @@ python kdp.py metadata books/my-book
 python kdp.py metadata books/my-book --force
 ```
 
-### Шаг 9. Загрузка
+### Шаг 10. Загрузка
 
 Загрузите `output/interior.pdf` как manuscript и `output/cover.pdf` как обложку
 на kdp.amazon.com — загружайте именно `cover.pdf`, не `cover.png` и не
@@ -210,7 +271,9 @@ python kdp.py build books/my-book
 
 ```
 books/my-book/
-├── book.yaml          конфиг (всё, включая провайдера и текст обложки)
+├── book.yaml          конфиг (всё, включая текст обложки)
+├── references/        референс-картинки стиля (PNG/JPG/WEBP, до 10 шт.)
+├── style.json         сохранённый style_id от create-style (после создания)
 ├── prompts/           промпты, по одному файлу на страницу
 ├── input/             исходные картинки (пишут только generate / regenerate)
 ├── work/pages/        промежуточные страницы (пересоздаются при build)
@@ -221,9 +284,10 @@ books/my-book/
 │   ├── cover.png      ← та же обложка с надписью
 │   ├── interior.zip   ← оба PDF внутри
 │   └── manifest.json
-└── qa/
-    ├── report.json
-    └── report.html
+├── qa/
+│   ├── report.json
+│   └── report.html
+└── request.json       сериализованные запросы (только при QUIET=true / --quiet)
 ```
 
 ## Статусы сборки

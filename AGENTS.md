@@ -14,7 +14,7 @@ AI coding tool, no MCP server, and no AI API calls in the production path.
 
 ```
 kdp.py            CLI entry point: build / validate / status / clean / prompts / metadata /
-                   generate / regenerate (Recraft or Firefly, provider from book.yaml)
+                   generate / regenerate (Recraft, provider from book.yaml)
 src/config.py      book.yaml loading + defaults (book tunables live here;
                    Recraft model/size/style/upscale live in .env)
 src/cover.py       deterministic title text overlay on output/cover.png
@@ -31,8 +31,18 @@ src/prompts.py     <book>/prompts/*.md scaffolding (see below)
 src/metadata.py    <book>/metadata.md scaffolding (see below)
 src/pagefiles.py   shared prompt-file iteration for the image generators
 src/download.py    shared download of temporary provider image URLs
-src/recraft.py     optional Recraft text-to-image generation (default provider)
-src/firefly.py     optional Adobe Firefly text-to-image generation
+src/recraft.py     optional Recraft text-to-image generation (default and
+                   only provider). Supports style references: all images in
+                   the book's references/ folder are uploaded to Recraft's
+                   /v1/styles via `python kdp.py create-style`, which saves
+                   the style id to style.json next to book.yaml. Later
+                   generate/regenerate runs pass style_id (no per-request
+                   reference upload, no extra style creation charge). When
+                   references are used and RECRAFT_MODEL is not set in .env,
+                   the model switches to recraftv4_styles (Recraft's
+                   dedicated style-consistent model).
+src/style.py       style creation (/v1/styles) from all images in
+                   references/ and style.json loading
 tests/             unittest suite for the above
 skills/            markdown recipes for AI agents (tool-agnostic, not a
                    Claude Code plugin — see skills/generate-page-prompts.md
@@ -55,7 +65,7 @@ python kdp.py prompts books/<name>    # scaffold books/<name>/prompts/*.md (see 
 python kdp.py metadata books/<name>   # scaffold books/<name>/metadata.md (see skill below)
 python kdp.py generate books/<name>   # optional: provider from book.yaml's generate.provider, into input/
 python kdp.py regenerate books/<name> 025 cover  # redo specific images from their prompts
-python kdp.py firefly books/<name>    # legacy alias; prefer generate.provider: firefly
+python kdp.py create-style books/<name>  # create Recraft style from style_reference, save to style.json
 python -m unittest discover tests     # test suite
 ```
 

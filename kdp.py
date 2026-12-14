@@ -21,7 +21,6 @@ from PIL import Image, ImageStat
 from src import config as cfgmod
 from src import cover as covermod
 from src import envfile as envfilemod
-from src import firefly as fireflymod
 from src import images as imgmod
 from src import manifest as manifestmod
 from src import metadata as metadatamod
@@ -30,6 +29,7 @@ from src import processing as procmod
 from src import prompts as promptsmod
 from src import recraft as recraftmod
 from src import reporting
+from src import style as stylemod
 from src import validation as valmod
 
 
@@ -657,6 +657,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
     print(f"Provider: {provider} (from book.yaml: generate.provider)")
     no_solid_fills = bool(config.generate.get("no_solid_fills", True))
     skip_existing = getattr(args, "skip_existing", True)
+    quiet = bool(getattr(args, "quiet", False)) or recraftmod.is_quiet()
     if provider == "recraft":
         settings = recraftmod.settings_from_config(config)
         done = recraftmod.generate_book(
@@ -673,19 +674,12 @@ def cmd_generate(args: argparse.Namespace) -> int:
             monochrome_threshold=int(config.line_art.get("threshold", 170)),
             no_solid_fills=no_solid_fills,
             skip_existing=skip_existing,
+            quiet=quiet,
             **settings,
         )
     else:
-        done = fireflymod.generate_book(
-            book_dir,
-            delay=args.delay,
-            start=args.start,
-            limit=args.limit,
-            include_cover=args.include_cover,
-            dry_run=args.dry_run,
-            no_solid_fills=no_solid_fills,
-            skip_existing=skip_existing,
-        )
+        print(f"Unsupported provider: {provider}. Only 'recraft' is supported.")
+        return 1
 
     # Also check for cover_back prompt and generate if it exists
     prompts_dir = book_dir / "prompts"
@@ -727,6 +721,7 @@ def cmd_regenerate(args: argparse.Namespace) -> int:
     dry_run = args.dry_run
     input_dir = book_dir / "input"
     no_solid_fills = bool(config.generate.get("no_solid_fills", True))
+    quiet = bool(getattr(args, "quiet", False)) or recraftmod.is_quiet()
     print(f"Provider: {provider} (from book.yaml: generate.provider)")
 
     if provider == "recraft":
@@ -734,6 +729,17 @@ def cmd_regenerate(args: argparse.Namespace) -> int:
         headers = None if dry_run else recraftmod.auth_headers()
         monochrome = bool(config.generate.get("monochrome", False))
         monochrome_threshold = int(config.line_art.get("threshold", 170))
+
+        resolved_model, resolved_style_id, reference_images = (
+            recraftmod.resolve_style_settings(
+                book_dir,
+                model=settings["model"],
+                style_id=settings["style_id"],
+            )
+        )
+
+        # Collect requests in quiet mode so they can be written to request.json.
+        requests_log: list[dict] = []
 
         def generate_one(name: str, prompt: str) -> Path | None:
             return recraftmod.generate_one(
@@ -745,16 +751,17 @@ def cmd_regenerate(args: argparse.Namespace) -> int:
                 monochrome=monochrome,
                 monochrome_threshold=monochrome_threshold,
                 no_solid_fills=no_solid_fills,
-                **settings,
+                model=resolved_model,
+                size=settings["size"],
+                style_id=resolved_style_id,
+                upscale=settings["upscale"],
+                style_reference_paths=reference_images,
+                quiet=quiet,
+                requests_log=requests_log,
             )
     else:
-        headers = None if dry_run else fireflymod.auth_headers()
-
-        def generate_one(name: str, prompt: str) -> Path | None:
-            return fireflymod.generate_one(
-                name, prompt, input_dir, headers=headers, dry_run=dry_run,
-                no_solid_fills=no_solid_fills,
-            )
+        print(f"Unsupported provider: {provider}. Only 'recraft' is supported.")
+        return 1
 
     done = 0
     for name in names:
@@ -765,20 +772,22 @@ def cmd_regenerate(args: argparse.Namespace) -> int:
         _normalize_generated_png(dest, input_dir, name)
         done += 1
 
+    # Write the queued requests to request.json for offline debugging.
+    if quiet and requests_log:
+        log_path = book_dir / "request.json"
+        log_path.write_text(
+            json.dumps(requests_log, indent=2, ensure_ascii=False),
+            encoding="utf-8",
+        )
+        print(
+            f"QUIET — {len(requests_log)} request(s) written to {log_path}"
+        )
+
     if dry_run:
         print(f"\nDry run complete — no requests sent ({len(names)} prompt(s) checked).")
     else:
         print(f"\nRegenerated {done}/{len(names)} image(s) in {input_dir}")
     return 0
-
-
-def cmd_firefly(args: argparse.Namespace) -> int:
-    """Deprecated alias. The provider still comes from book.yaml."""
-    print(
-        "Note: `firefly` is a legacy command — the provider is read from "
-        "book.yaml's generate.provider. Use `python kdp.py generate` instead."
-    )
-    return cmd_generate(args)
 
 
 def cmd_clean(args: argparse.Namespace) -> int:
@@ -789,6 +798,44 @@ def cmd_clean(args: argparse.Namespace) -> int:
         d.mkdir(parents=True, exist_ok=True)
     print(f"Cleaned work/, output/, qa/ in {book_dir}")
     print("input/ left untouched.")
+    return 0
+
+
+def cmd_create_style(args: argparse.Namespace) -> int:
+    """Create a Recraft custom style from all images in the book's
+    ``references/`` folder.
+
+    Uploads every PNG/JPG/WEBP image in ``books/<name>/references/`` to
+    Recraft's ``/v1/styles`` endpoint and saves the response (including the
+    style ``id`` and the list of reference files) to ``style.json`` next to
+    ``book.yaml``. Later ``generate``/``regenerate`` runs reuse this id
+    instead of re-uploading the references on every request.
+    """
+    book_dir = _resolve_book_dir(Path(args.book_dir))
+    _ensure_book_dirs(book_dir)
+
+    images = stylemod.list_reference_images(book_dir)
+    if not images:
+        print("CREATE STYLE FAILED\n")
+        print(f"No reference images found in {stylemod.references_dir(book_dir)}.")
+        print("Drop PNG/JPG/WEBP files there and try again.")
+        return 1
+
+    total_kb = sum(p.stat().st_size for p in images) / 1024
+    print(
+        f"Creating style from {len(images)} reference image(s) in references/ "
+        f"({total_kb:.0f} KB total)..."
+    )
+    response = stylemod.create_style(
+        book_dir,
+        model=args.model or "recraftv4_styles",
+        match=args.match,
+    )
+
+    style_id = response.get("id")
+    print(f"Style created: {style_id}")
+    print(f"Saved to: {stylemod.style_json_path(book_dir)}")
+    print("Future generate/regenerate runs will reuse this style id.")
     return 0
 
 
@@ -1002,6 +1049,9 @@ def _add_generation_options(parser: argparse.ArgumentParser) -> None:
         help="Skip pages already in input/ (default: on; pass --no-skip-existing to regenerate all)",
     )
     parser.add_argument("--dry-run", action="store_true", help="Build requests but don't send them")
+    parser.add_argument(
+        "--quiet", action="store_true", help="Do not send requests; write them to request.json for debugging"
+    )
 
 
 def main() -> int:
@@ -1043,7 +1093,7 @@ def main() -> int:
         "generate",
         help=(
             "Generate page images from prompts/ and download them into input/. "
-            "The provider (recraft or firefly) comes from book.yaml."
+            "The provider comes from book.yaml (currently 'recraft')."
         ),
     )
     p_generate.add_argument("book_dir")
@@ -1066,19 +1116,30 @@ def main() -> int:
     p_regenerate.add_argument(
         "--dry-run", action="store_true", help="Check prompt names without sending requests"
     )
-    p_regenerate.set_defaults(func=cmd_regenerate)
-
-    p_firefly = sub.add_parser(
-        "firefly",
-        help="Deprecated alias for `generate` — provider still comes from book.yaml.",
+    p_regenerate.add_argument(
+        "--quiet", action="store_true", help="Do not send requests; write them to request.json for debugging"
     )
-    p_firefly.add_argument("book_dir")
-    _add_generation_options(p_firefly)
-    p_firefly.set_defaults(func=cmd_firefly)
+    p_regenerate.set_defaults(func=cmd_regenerate)
 
     p_clean = sub.add_parser("clean", help="Remove generated work/output/qa (never touches input/)")
     p_clean.add_argument("book_dir")
     p_clean.set_defaults(func=cmd_clean)
+
+    p_create_style = sub.add_parser(
+        "create-style",
+        help="Create a Recraft custom style from the book's style reference and save it to style.json",
+    )
+    p_create_style.add_argument("book_dir")
+    p_create_style.add_argument(
+        "--model", default="recraftv4_styles", help="Recraft model for the style (default: recraftv4_styles)"
+    )
+    p_create_style.add_argument(
+        "--match",
+        choices=["flexible", "precise"],
+        default="flexible",
+        help="How closely to follow the reference (default: flexible)",
+    )
+    p_create_style.set_defaults(func=cmd_create_style)
 
     p_cover = sub.add_parser("cover", help="Build only the cover for a book without rebuilding the interior")
     p_cover.add_argument("book_dir")

@@ -34,9 +34,10 @@ class TestRecraft(unittest.TestCase):
             extract_image_url({"data": []})
 
     def test_build_payload_defaults(self):
-        payload = build_payload("a cat", model="recraftv4_1", size="3:4")
+        body, content_type = build_payload("a cat", model="recraftv4_1", size="3:4")
+        self.assertEqual(content_type, "application/json")
         self.assertEqual(
-            payload,
+            json.loads(body),
             {
                 "prompt": "a cat",
                 "model": "recraftv4_1",
@@ -47,10 +48,50 @@ class TestRecraft(unittest.TestCase):
         )
 
     def test_build_payload_includes_style_id(self):
-        payload = build_payload(
+        body, content_type = build_payload(
             "a cat", model="recraftv4_1", size="3:4", style_id="style-123"
         )
-        self.assertEqual(payload["style_id"], "style-123")
+        self.assertEqual(content_type, "application/json")
+        self.assertEqual(json.loads(body)["style_id"], "style-123")
+
+    def test_build_payload_style_reference_is_multipart(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+            tf.write(b"\x89PNG\r\n\x1a\n" + b"0" * 100)
+            ref_path = tf.name
+        try:
+            body, content_type = build_payload(
+                "a cat",
+                model="recraftv4_styles",
+                size="3:4",
+                style_reference_paths=[Path(ref_path)],
+                style_match="precise",
+            )
+            self.assertTrue(content_type.startswith("multipart/form-data"))
+            self.assertIn(b'name="style_references"', body)
+            self.assertIn(b'name="style_match"', body)
+            self.assertIn(b"precise", body)
+        finally:
+            Path(ref_path).unlink(missing_ok=True)
+
+    def test_build_payload_style_reference_drops_style_id(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile(suffix=".png", delete=False) as tf:
+            tf.write(b"\x89PNG\r\n\x1a\n" + b"0" * 100)
+            ref_path = tf.name
+        try:
+            body, content_type = build_payload(
+                "a cat",
+                model="recraftv4_styles",
+                size="3:4",
+                style_id="style-123",
+                style_reference_paths=[Path(ref_path)],
+            )
+            # style_id wins over style references — plain JSON, no multipart
+            self.assertEqual(content_type, "application/json")
+            self.assertEqual(json.loads(body)["style_id"], "style-123")
+        finally:
+            Path(ref_path).unlink(missing_ok=True)
 
     def test_choose_size_matches_portrait_trim(self):
         self.assertEqual(choose_size(8.5, 11), "3:4")

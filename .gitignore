@@ -6,4 +6,6 @@ books/*/work/
 books/*/input/
 books/*/output/
 books/*/qa/
+books/*/references/
+books/*/tmp/
 *_Store
