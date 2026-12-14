@@ -1,0 +1,115 @@
+title: "Cozy Nail Salon & Self-Care: Bold and Easy Nail Art Coloring Book for Adults"
+
+description: >-
+  Cozy nail salon and self-care scenes for adults: bold chunky nail polish
+  bottles, manicure tools, spa prep, beauty rituals, vanity items, and
+  elegant nail art designs. One clear focal subject per page with thick,
+  smooth outlines and generous open spaces, designed for alcohol markers
+  (such as Ohuhu) and colored pencils.
+
+style: >-
+  Strictly bold and easy vector-like black-and-white line art. Thick,
+  smooth, uniform black outlines with rounded corners and generous open
+  spaces inside shapes. Pure flat 2D line art only: zero shading, zero
+  cross-hatching, zero stippling, zero gray tones, zero gradients, and zero
+  solid black fills except tiny pupils or dots where naturally required.
+  Pure white background and pure black ink lines. Bold chunky nail designs:
+  large hearts, stars, swirls, cherries, bows, French tips.
+
+trim_size:
+  width_in: 8.5
+  height_in: 8.5
+
+dpi: 300
+prompt_max_chars: 2000
+
+page_count:
+  min: 100
+  max: 100
+
+background: white
+color_mode: grayscale
+image_fit: contain
+
+safe_margin_in: 0.25
+extra_safe_margin_in: 0.05
+cover_bleed_in: 0.125
+cover: ""
+cover_back: ""
+
+line_art:
+  enhance: true
+  threshold: 170
+  closed_outlines: true
+  hollow_fills: false
+
+blank_page:
+  action: warning
+  min_nonwhite_fraction: 0.001
+
+solid_fill:
+  action: warning
+  max_fraction: 0.02
+
+source_resolution:
+  min_dpi: 200
+  action: warning
+
+output:
+  pdf: true
+  zip: true
+
+generate:
+  provider: recraft
+  monochrome: true
+  no_solid_fills: true
+  prompt_anatomy_guardrails: true
+  prompt_quality_boost: true
+  prompt_negative: ""
+  cover_title_text: false
+
+cover_text:
+  enabled: true
+  title: ""
+  subtitle: ""
+  author: ""
+  font: ""
+  size: 0
+  position: top
+  text_color: white
+  panel_color: black
+  panel_opacity: 0.55
+
+consistency:
+  character_style: "same rounded cozy style throughout the book"
+  line_style: "consistent thick smooth bold outlines on every page"
+  complexity: "low — bold and easy, large open areas"
+  target_age: "adults"
+  aspect_ratio: "1:1 square"
+
+kdp:
+  language: english
+  paper_type: white
+  subtitle: "Bold and Easy Nail Art, Manicure Care, and Self-Care Coloring Book for Adults and Teens"
+  author:
+    first_name: ""
+    last_name: ""
+  contributors: []
+  series:
+    title: ""
+    number: ""
+  edition_number: ""
+  description: ""
+  is_public_domain: false
+  is_adult_content: false
+  reading_age:
+    min: ""
+    max: ""
+  primary_marketplace: us
+  categories: []
+  keywords: []
+  low_content_book: false
+  large_print: false
+  
+cover: "cover.png"
+cover_back: "cover_back.png" 

@@ -1,0 +1,12 @@
+{
+  "creation_time": "2026-12-14T17:22:33.076086927Z",
+  "credits": 5,
+  "id": "15b56a5a-b86d-4aab-b9ac-a4d5ae064837",
+  "is_private": true,
+  "style": "any",
+  "_references": [
+    "images.jpeg",
+    "images.png",
+    "imagesf.png"
+  ]
+}
