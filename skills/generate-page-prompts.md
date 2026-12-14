@@ -181,6 +181,18 @@ If `color_mode` is `rgb`, the Color line says "full color illustration."
    must contain exactly one paste-ready prompt, nothing else (no headers, no
    HTML comments, no "Prompt:" label).
 
+   **Re-fill only specific pages (`regenerate-prompts`).** If you later want
+   to redo just a few pages (like `regenerate` does for images), give the
+   page numbers/names and a JSON response with their new subjects:
+
+   ```
+   python kdp.py regenerate-prompts <book_dir> 025 cover --json-file response.json
+   ```
+
+   Only the requested pages are overwritten; every other page is left
+   untouched. This is the prompt-side equivalent of `kdp.py regenerate` for
+   images.
+
 6. **Rules for subjects.** For every page, replace only the `[SUBJECT — …]`
    placeholder (or supply it via JSON) with a specific, concrete scene or
    character idea consistent with the book's theme:

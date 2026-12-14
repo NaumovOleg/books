@@ -8,6 +8,7 @@ from src.prompts import (
     generate_cover_prompt,
     generate_prompts,
     load_page_subjects,
+    regenerate_prompt_pages,
     render_cover_prompt,
     render_prompt,
     write_prompts,
@@ -369,6 +370,55 @@ class TestPrompts(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             book_dir = Path(tmp)
             self.assertEqual(load_page_subjects(book_dir), {})
+
+    def test_regenerate_prompt_pages_overwrites_only_requested(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp)
+            config = make_config(page_count_max=3, cover_filename="cover.png")
+            write_prompts(
+                book_dir,
+                config,
+                page_subjects={1: "A bear", 2: "A fox", 3: "A hare"},
+            )
+            generate_cover_prompt(book_dir, config, cover_subject="Old cover")
+            # Regenerate only pages 1 and the cover, leaving 2 and 3 untouched.
+            result = regenerate_prompt_pages(
+                book_dir,
+                config,
+                page_subjects={1: "New bear"},
+                cover_subject="New cover",
+            )
+            self.assertEqual(result["written"], 1)
+            self.assertTrue(result["cover"])
+            self.assertEqual(
+                (book_dir / "prompts" / "001.md").read_text(encoding="utf-8").split("\n", 1)[0],
+                "New bear.",
+            )
+            # Page 2 and 3 were not requested, so they keep their original subjects.
+            self.assertEqual(
+                (book_dir / "prompts" / "002.md").read_text(encoding="utf-8").split("\n", 1)[0],
+                "A fox.",
+            )
+            self.assertEqual(
+                (book_dir / "prompts" / "003.md").read_text(encoding="utf-8").split("\n", 1)[0],
+                "A hare.",
+            )
+            self.assertEqual(
+                (book_dir / "prompts" / "cover.md").read_text(encoding="utf-8").split("\n", 1)[0],
+                "New cover.",
+            )
+
+    def test_regenerate_prompt_pages_creates_missing_numbered_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp)
+            config = make_config(page_count_max=2)
+            write_prompts(book_dir, config)  # placeholders only
+            result = regenerate_prompt_pages(
+                book_dir, config, page_subjects={1: "Only page one"}
+            )
+            self.assertEqual(result["written"], 1)
+            self.assertFalse(result["cover"])
+            self.assertTrue((book_dir / "prompts" / "001.md").read_text(encoding="utf-8").startswith("Only page one."))
 
 
 if __name__ == "__main__":

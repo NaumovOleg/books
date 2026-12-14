@@ -603,6 +603,73 @@ def cmd_prompts(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_regenerate_prompts(args: argparse.Namespace) -> int:
+    """Re-fill specific prompt pages from a single JSON response.
+
+    Mirrors `regenerate` for images, but for prompt subjects: supply a
+    single JSON response covering the book plus the page numbers/names to
+    redo (e.g. `025 cover`). Those files are overwritten with fresh subjects
+    merged against the deterministic boilerplate; all other pages are left
+    untouched.
+
+    JSON schema:
+        {
+          "pages": [{"page": 1, "subject": "..."}, ...],
+          "cover": {"subject": "..."}   # optional, only when a cover is set
+        }
+    """
+    book_dir = _resolve_book_dir(Path(args.book_dir))
+    _ensure_book_dirs(book_dir)
+    config = cfgmod.load_config(book_dir)
+
+    prompts_dir = book_dir / "prompts"
+    names = _resolve_prompt_names(prompts_dir, args.pages)
+    if names is None:
+        return 1
+
+    if not args.json_file:
+        print("Error: --json-file is required for regenerate-prompts")
+        return 1
+
+    with open(args.json_file, "r", encoding="utf-8") as f:
+        payload = json.load(f)
+    if not isinstance(payload, dict) or "pages" not in payload:
+        print(f"Error: {args.json_file} must be a JSON object with a 'pages' array")
+        return 1
+
+    page_subjects: dict[int, str] = {}
+    for entry in payload.get("pages") or []:
+        try:
+            page = int(entry["page"])
+        except (KeyError, TypeError, ValueError):
+            print(f"Error: each page entry needs an integer 'page': {entry!r}")
+            return 1
+        subject = str(entry.get("subject") or "").strip()
+        if subject:
+            page_subjects[page] = subject
+
+    cover_subject = None
+    cover_entry = payload.get("cover") or {}
+    if cover_entry:
+        cover_subject = str(cover_entry.get("subject") or "").strip() or None
+
+    # Keep only the pages the user actually asked to regenerate.
+    requested_numbers: dict[int, str] = {}
+    for name in names:
+        if name.isdigit():
+            requested_numbers[int(name)] = page_subjects.get(int(name), "")
+
+    result = promptsmod.regenerate_prompt_pages(
+        book_dir, config, requested_numbers, cover_subject=cover_subject
+    )
+
+    print(f"Regenerated {result['written']} prompt page(s) in {prompts_dir}")
+    if result["cover"]:
+        print(f"Cover prompt: rewritten -> {prompts_dir / 'cover.md'}")
+    print(f"Location: {prompts_dir}")
+    return 0
+
+
 def cmd_metadata(args: argparse.Namespace) -> int:
     book_dir = _resolve_book_dir(Path(args.book_dir))
     _ensure_book_dirs(book_dir)
@@ -1121,6 +1188,28 @@ def main() -> int:
              "\"cover\": {\"subject\": \"...\"}}",
     )
     p_prompts.set_defaults(func=cmd_prompts)
+
+    p_regen_prompts = sub.add_parser(
+        "regenerate-prompts",
+        help=(
+            "Re-fill specific prompt pages from a single JSON response "
+            "(like `regenerate` does for images, but for prompt subjects)."
+        ),
+    )
+    p_regen_prompts.add_argument("book_dir")
+    p_regen_prompts.add_argument(
+        "pages",
+        nargs="+",
+        help="Page numbers or names to re-fill (e.g. 25 cover cover_back)",
+    )
+    p_regen_prompts.add_argument(
+        "--json-file",
+        required=True,
+        help="JSON file with one subject per page (a single response covering "
+             "the whole book). Schema: {\"pages\": [{\"page\": 1, "
+             "\"subject\": \"...\"}], \"cover\": {\"subject\": \"...\"}}",
+    )
+    p_regen_prompts.set_defaults(func=cmd_regenerate_prompts)
 
     p_metadata = sub.add_parser(
         "metadata", help="Generate metadata.md, a KDP listing crib sheet, from book.yaml"

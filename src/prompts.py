@@ -322,6 +322,19 @@ def render_cover_prompt(
     return _fit_to_budget(prefix, body, max_chars, subject_reserve=subject_reserve)
 
 
+def _prompt_render_kwargs(config: BookConfig) -> dict:
+    """Prompt-quality flags derived from book.yaml (shared by scaffold and
+    regenerate paths so both produce identical boilerplate)."""
+    return dict(
+        anatomy_guardrails=bool(config.prompt_anatomy_guardrails),
+        quality_boost=bool(config.prompt_quality_boost),
+        negative_prompt=str(config.prompt_negative),
+        no_solid_fills=bool(config.generate.get("no_solid_fills", True)),
+        color_mode=config.color_mode,
+        closed_outlines=bool(config.line_art.get("closed_outlines", True)),
+    )
+
+
 def write_prompts(
     book_dir: Path,
     config: BookConfig,
@@ -361,21 +374,7 @@ def write_prompts(
     description = _sanitize_monochrome(config.description, config.style, config.color_mode)
     title = _sanitize_monochrome(config.title, config.style, config.color_mode)
 
-    # Prompt-quality flags from book.yaml (generate.*).
-    anatomy_guardrails = bool(config.prompt_anatomy_guardrails)
-    quality_boost = bool(config.prompt_quality_boost)
-    negative_prompt = str(config.prompt_negative)
-    no_solid_fills = bool(config.generate.get("no_solid_fills", True))
-    closed_outlines = bool(config.line_art.get("closed_outlines", True))
-
-    render_kwargs = dict(
-        anatomy_guardrails=anatomy_guardrails,
-        quality_boost=quality_boost,
-        negative_prompt=negative_prompt,
-        no_solid_fills=no_solid_fills,
-        color_mode=config.color_mode,
-        closed_outlines=closed_outlines,
-    )
+    render_kwargs = _prompt_render_kwargs(config)
 
     for i in range(1, total + 1):
         path = prompts_dir / f"{i:0{digits}d}.md"
@@ -406,6 +405,82 @@ def generate_prompts(book_dir: Path, config: BookConfig, force: bool = False) ->
     Never overwrites a file that already exists unless force=True, so
     page-specific edits survive a rerun. Returns (created, skipped, total)."""
     return write_prompts(book_dir, config, page_subjects=None, force=force)
+
+
+def regenerate_prompt_pages(
+    book_dir: Path,
+    config: BookConfig,
+    page_subjects: dict[int, str],
+    cover_subject: str | None = None,
+) -> dict[str, object]:
+    """Re-fill (overwrite) only the requested prompt pages from subjects.
+
+    Mirrors `cmd_regenerate` for images, but for prompt subjects: the caller
+    supplies a single JSON response covering the book and the page numbers to
+    redo; those files are overwritten with fresh subjects merged against the
+    deterministic boilerplate. Other pages are left untouched.
+
+    Returns a dict with ``written`` (count of numbered pages rewritten) and
+    ``cover`` (bool, whether cover.md was rewritten).
+    """
+    prompts_dir = book_dir / "prompts"
+    prompts_dir.mkdir(parents=True, exist_ok=True)
+
+    consistency = _resolved_consistency(config)
+    total = config.page_count_max
+    digits = max(3, len(str(total)))
+
+    # Sanitize description (and title) for monochrome styles.
+    description = _sanitize_monochrome(config.description, config.style, config.color_mode)
+    title = _sanitize_monochrome(config.title, config.style, config.color_mode)
+    render_kwargs = _prompt_render_kwargs(config)
+
+    written = 0
+    for page in sorted(page_subjects):
+        subject = page_subjects[page]
+        if not subject:
+            continue
+        path = prompts_dir / f"{page:0{digits}d}.md"
+        path.write_text(
+            render_prompt(
+                title,
+                description,
+                config.style,
+                consistency,
+                config.prompt_max_chars,
+                subject=subject,
+                **render_kwargs,
+            ),
+            encoding="utf-8",
+        )
+        written += 1
+
+    cover_written = False
+    if cover_subject is not None and config.cover_filename:
+        path = prompts_dir / "cover.md"
+        # The cover prompt does not use the fill/closed-outline knobs, so pass
+        # only the fields it actually accepts.
+        cover_kwargs = {
+            k: v for k, v in render_kwargs.items()
+            if k in ("anatomy_guardrails", "quality_boost", "negative_prompt")
+        }
+        cover_kwargs["cover_title_text"] = bool(config.cover_title_text)
+        cover_kwargs["cover_title_style"] = str(config.cover_title_style)
+        path.write_text(
+            render_cover_prompt(
+                config.title,
+                config.description,
+                config.cover_style,
+                consistency,
+                config.prompt_max_chars,
+                subject=cover_subject,
+                **cover_kwargs,
+            ),
+            encoding="utf-8",
+        )
+        cover_written = True
+
+    return {"written": written, "cover": cover_written}
 
 
 def load_page_subjects(book_dir: Path) -> dict[int, str]:
