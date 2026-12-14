@@ -110,64 +110,100 @@ If `color_mode` is `rgb`, the Color line says "full color illustration."
 
 ## Steps
 
-1. **Scaffold the files (deterministic, no AI call):**
+1. **Scaffold the placeholder files (deterministic, no AI call):**
 
    ```
    python kdp.py prompts <book_dir>
    ```
 
-   This creates `<book_dir>/prompts/001.md ... NNN.md`, one file per page
-   (`page_count.max` of them). Each file's entire content is the
-   ready-to-paste prompt itself, nothing else (no headers, no HTML
-   comments, no "Prompt:" label).
+   This creates `<book_dir>/prompts/001.md ... NNN.md` (`page_count.max` of them).
+   Each file contains a `[SUBJECT — …]` placeholder on the first line plus the
+   fixed boilerplate (Theme, Style, Technical, Anatomy, Fills, Color, Negative
+   and any consistency hints). If `cover` is set in `book.yaml`, this also
+   creates `prompts/cover.md`. Rerunning is safe — it never overwrites an
+   existing file unless you pass `--force`.
 
-   Rerunning this command is safe — it never overwrites a `prompts/*.md`
-   file that already exists. Use `--force` only if the user explicitly asks
-   to wipe and regenerate every prompt file.
+2. **Read the book's full context.** Open `<book_dir>/book.yaml` and note
+   `title`, `description`, `style`, `cover_style`, `page_count.max`, and
+   `consistency`. If `description` is empty, ask the user for a short theme
+   description before inventing subjects — don't guess a theme from nothing.
 
-   If `cover` is set in `book.yaml`, this also creates `prompts/cover.md`,
-   one file, using `cover_style` instead of `style` and a `[SUBJECT]`
-   placeholder aimed at a front-cover composition rather than a single
-   coloring page.
+3. **Check which pages are already done.** Read the existing `prompts/*.md`
+   files:
 
-2. **Read the book's theme and style.** Open `<book_dir>/book.yaml` and read
-   `title`, `description`, and `style`. If `description` is empty, ask the
-   user for a short description of the book's theme before inventing
-   subjects — don't guess a theme from nothing.
+   - first line is a concrete subject → that page is **done**;
+   - first line is still `[SUBJECT — …]`, or the file is missing → **pending**.
 
-3. **Fill in each page's `[SUBJECT]`.** For every numbered file in
-   `<book_dir>/prompts/`, replace only the `[SUBJECT — ...]` placeholder
-   with a specific, concrete scene or character idea consistent with the
-   book's theme, and leave everything else on that line untouched. Rules:
+   Pass this done/pending list to the model so it only fills pending pages
+   and doesn't re-generate what you already have (unless you explicitly ask
+   to regenerate everything with `--force`).
+
+4. **Generate ALL prompts in ONE JSON response.** Give the model the full
+   book context plus the done/pending list and ask for a single JSON object
+   with every pending page's subject:
+
+   ```json
+   {
+     "book": {
+       "title": "Cute Animals",
+       "description": "Baby animals in everyday situations.",
+       "total_pages": 3
+     },
+     "pages": [
+       { "page": 1, "subject": "A baby bear sitting on a picnic blanket" },
+       { "page": 2, "subject": "A fox cub reading a book under a tree" },
+       { "page": 3, "subject": "A bunny painting eggs in a basket" }
+     ],
+     "cover": { "subject": "The bear, fox and bunny together, front-cover composition" }
+   }
+   ```
+
+   - One response for the whole book, so the model sees every page at once and
+     can keep characters, style, and complexity consistent and avoid giving two
+     pages the same subject.
+   - `book` / `total_pages` and the done/pending list give the model context
+     across the entire book, not just one page at a time.
+   - Include only the `pending` pages (or all pages if you want to regenerate
+     everything). `cover` is optional and is only used when `cover` is set in
+     `book.yaml`.
+
+5. **Parse the JSON and distribute it to the `.md` files.**
+
+   ```
+   python kdp.py prompts <book_dir> --json-file response.json [--force]
+   ```
+
+   This writes each `subject` into `prompts/<NNN>.md` (merged with the
+   deterministic boilerplate) and creates `prompts/cover.md` when a cover
+   subject is provided. Files that already contain a filled subject are
+   skipped unless you pass `--force`, so page-specific edits survive a rerun.
+   You may also write the files by hand — either way, each `prompts/NNN.md`
+   must contain exactly one paste-ready prompt, nothing else (no headers, no
+   HTML comments, no "Prompt:" label).
+
+6. **Rules for subjects.** For every page, replace only the `[SUBJECT — …]`
+   placeholder (or supply it via JSON) with a specific, concrete scene or
+   character idea consistent with the book's theme:
 
    - **No two pages get the same subject** — vary the character, activity,
      and setting across pages.
-   - **Anatomy-safe subjects** — describe characters in poses where limbs
-     and fingers are clearly visible and countable (e.g. "hands on lap"
-     rather than "hands behind back"). Avoid overlapping bodies, foreshortening,
-     or extreme angles that confuse image models and cause extra-hand
-     artifacts.
+   - **Anatomy-safe subjects** — limbs and fingers clearly visible and
+     countable (e.g. "hands on lap" rather than "hands behind back"). Avoid
+     overlapping bodies, foreshortening, or extreme angles that confuse image
+     models and cause extra-hand artifacts.
    - Keep subjects appropriate for a children's coloring book: simple,
      recognizable shapes; nothing violent or too intricate to color inside
      the lines.
-   - **Page-filling composition** — describe scenes that fill the frame:
-     the main subject should be large and close, with minimal empty
-     background. The prompt already tells the generator "fills whole page
-     except margins", so choose subjects that work well zoomed in (e.g.
-     "close-up of bear's face" rather than "bear far away in a forest").
-   - Never add a header, comment, or label to the file — the whole file
-     must stay exactly one paste-ready prompt, nothing more.
+   - **Page-filling composition** — the main subject large and close, minimal
+     empty background (the prompt already says "fills whole page except
+     margins").
    - Edit each file in place; don't rename it or change its page number.
+   - Fill in `prompts/cover.md`'s subject too, if it exists — describe a
+     front-cover composition rather than a single coloring scene.
 
-4. **Fill in `prompts/cover.md`'s `[SUBJECT]` too, if it exists.** Describe
-   a front-cover composition (the book's main character(s) front and
-   center, inviting, sellable at thumbnail size) rather than a single
-   coloring scene — this is the one file in `prompts/` that isn't an
-   interior page.
-
-5. **Report back** a short page-number → subject list (and the cover
-   subject, if any) so the user can sanity-check the set before generating
-   any images from these prompts.
+7. **Report back** a short page-number → subject list (and the cover subject,
+   if any) so the user can sanity-check the set before generating any images
+   from these prompts.
 
 ## What this skill does NOT do
 

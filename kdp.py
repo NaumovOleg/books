@@ -549,6 +549,41 @@ def cmd_prompts(args: argparse.Namespace) -> int:
     _ensure_book_dirs(book_dir)
     config = cfgmod.load_config(book_dir)
 
+    if args.json_file:
+        # A single JSON response covering the whole book: fill every page's
+        # subject at once so the model has full book context and knows which
+        # pages are done vs pending. Parsed and distributed to prompts/*.md.
+        with open(args.json_file, "r", encoding="utf-8") as f:
+            payload = json.load(f)
+        if not isinstance(payload, dict) or "pages" not in payload:
+            print(f"Error: {args.json_file} must be a JSON object with a 'pages' array")
+            return 1
+        page_subjects: dict[int, str] = {}
+        for entry in payload.get("pages") or []:
+            try:
+                page = int(entry["page"])
+            except (KeyError, TypeError, ValueError):
+                print(f"Error: each page entry needs an integer 'page': {entry!r}")
+                return 1
+            subject = str(entry.get("subject") or "").strip()
+            if subject:
+                page_subjects[page] = subject
+        cover = payload.get("cover") or {}
+        cover_subject = str(cover.get("subject") or "").strip() or None
+
+        created, skipped, total = promptsmod.write_prompts(
+            book_dir, config, page_subjects=page_subjects, force=args.force
+        )
+        cover_result = promptsmod.generate_cover_prompt(
+            book_dir, config, force=args.force, cover_subject=cover_subject
+        )
+        print(f"Prompts: {created} created, {skipped} skipped (already existed), {total} total")
+        if cover_result is not None:
+            print(f"Cover prompt: {cover_result} -> {book_dir / 'prompts' / 'cover.md'}")
+        print(f"Location: {book_dir / 'prompts'}")
+        _page_count_ambiguous_note(config)
+        return 0
+
     created, skipped, total = promptsmod.generate_prompts(book_dir, config, force=args.force)
     cover_result = promptsmod.generate_cover_prompt(book_dir, config, force=args.force)
     cover_back_result = promptsmod.generate_cover_back_prompt(book_dir, config, force=args.force)
@@ -1077,6 +1112,13 @@ def main() -> int:
     p_prompts.add_argument("book_dir")
     p_prompts.add_argument(
         "--force", action="store_true", help="Overwrite existing prompt files instead of skipping them"
+    )
+    p_prompts.add_argument(
+        "--json-file",
+        help="Path to a JSON file with one subject per page (a single response covering "
+             "the whole book). Fills prompts/NNN.md instead of writing [SUBJECT] "
+             "placeholders. Schema: {\"pages\": [{\"page\": 1, \"subject\": \"...\"}], "
+             "\"cover\": {\"subject\": \"...\"}}",
     )
     p_prompts.set_defaults(func=cmd_prompts)
 

@@ -89,15 +89,19 @@ def _labeled(pairs: list[tuple[str, str]]) -> str:
 _SUBJECT_LENGTH_RESERVE = 120
 
 
-def _fit_to_budget(prefix: str, body: str, max_chars: int) -> str:
-    """prefix + body, trimmed to fit max_chars total (0 disables the cap),
-    with headroom reserved for the final [SUBJECT] text. Trims from the end
-    of body at a word boundary — body's labels are ordered
-    least-essential-last (Style, Negative go last), so this drops the
-    generic style boilerplate before ever touching the subject or theme."""
+def _fit_to_budget(prefix: str, body: str, max_chars: int, subject_reserve: int = 0) -> str:
+    """prefix + body, trimmed to fit max_chars total (0 disables the cap).
+
+    When scaffolding (subject unknown) pass ``subject_reserve`` so a file
+    that fits now still fits after a longer subject is typed in. When the
+    subject is already known pass 0 — its exact length is already in
+    ``prefix``. Trims from the end of body at a word boundary — body's
+    labels are ordered least-essential-last (Style, Negative go last), so
+    this drops the generic style boilerplate before ever touching the
+    subject or theme."""
     if not max_chars:
         return f"{prefix}{body}\n"
-    budget = max(max_chars - len(prefix) - _SUBJECT_LENGTH_RESERVE - 1, 0)  # -1 for the trailing newline
+    budget = max(max_chars - len(prefix) - subject_reserve - 1, 0)  # -1 for the trailing newline
     if len(body) > budget:
         cut = body[:budget]
         if " " in cut:
@@ -165,8 +169,14 @@ def render_prompt(
     no_solid_fills: bool = True,
     color_mode: str = "grayscale",
     closed_outlines: bool = True,
+    subject: str | None = None,
 ) -> str:
     """Render one scaffolded page prompt with a [SUBJECT] placeholder.
+
+    When ``subject`` is supplied it is used verbatim as the first line
+    instead of the placeholder — this lets a single JSON response covering
+    the whole book fill every page at once while the boilerplate (Theme,
+    Style, Technical, …) stays deterministic.
 
     The body is ordered least-essential-last so trimming (when over
     max_chars) drops the generic Style/Negative boilerplate before the
@@ -207,8 +217,16 @@ def render_prompt(
             pairs.append((label, value))
 
     body = _labeled(pairs)
-    prefix = "[SUBJECT — a specific scene or character idea for this page].\n"
-    return _fit_to_budget(prefix, body, max_chars)
+    if subject is not None and subject.strip():
+        # A concrete subject was supplied (e.g. filled in from a JSON
+        # response). Use it verbatim as the first line and add no extra
+        # headroom — its exact length is already in ``prefix``.
+        prefix = f"{subject.strip().rstrip('. ')}.\n"
+        subject_reserve = 0
+    else:
+        prefix = "[SUBJECT — a specific scene or character idea for this page].\n"
+        subject_reserve = _SUBJECT_LENGTH_RESERVE
+    return _fit_to_budget(prefix, body, max_chars, subject_reserve=subject_reserve)
 
 
 def _cover_title_section(title: str, cover_title_style: str) -> str:
@@ -243,8 +261,12 @@ def render_cover_prompt(
     negative_prompt: str = "",
     cover_title_text: bool = False,
     cover_title_style: str = "",
+    subject: str | None = None,
 ) -> str:
     """Render the front-cover scaffolded prompt.
+
+    When ``subject`` is supplied it is used verbatim as the first line
+    instead of the placeholder.
 
     Covers are full color and more polished than interior pages. When
     cover_title_text is True, the prompt asks the image generator to draw the
@@ -288,17 +310,34 @@ def render_cover_prompt(
             pairs.append((label, value))
 
     body = _labeled(pairs)
-    prefix = (
-        "[SUBJECT — a front-cover illustration concept: the book's main "
-        "character(s) and theme, composed for a book cover].\n"
-    )
-    return _fit_to_budget(prefix, body, max_chars)
+    if subject is not None and subject.strip():
+        prefix = f"{subject.strip().rstrip('. ')}.\n"
+        subject_reserve = 0
+    else:
+        prefix = (
+            "[SUBJECT — a front-cover illustration concept: the book's main "
+            "character(s) and theme, composed for a book cover].\n"
+        )
+        subject_reserve = _SUBJECT_LENGTH_RESERVE
+    return _fit_to_budget(prefix, body, max_chars, subject_reserve=subject_reserve)
 
 
-def generate_prompts(book_dir: Path, config: BookConfig, force: bool = False) -> tuple[int, int, int]:
-    """Writes prompts/001.md .. NNN.md (page_count.max of them). Never
-    overwrites a file that already exists unless force=True, so page-specific
-    edits survive a rerun. Returns (created, skipped, total)."""
+def write_prompts(
+    book_dir: Path,
+    config: BookConfig,
+    page_subjects: dict[int, str] | None = None,
+    force: bool = False,
+) -> tuple[int, int, int]:
+    """Writes prompts/001.md .. NNN.md (page_count.max of them).
+
+    When ``page_subjects`` is given, each page's subject is filled in
+    verbatim — e.g. from a single JSON response that covers the whole book
+    at once. Otherwise a ``[SUBJECT — …]`` placeholder is written, which a
+    human or agent later replaces per skills/generate-page-prompts.md.
+
+    Never overwrites a file that already exists unless force=True, so
+    page-specific edits survive a rerun. Returns (created, skipped, total).
+    """
     prompts_dir = book_dir / "prompts"
     prompts_dir.mkdir(parents=True, exist_ok=True)
 
@@ -329,11 +368,21 @@ def generate_prompts(book_dir: Path, config: BookConfig, force: bool = False) ->
     no_solid_fills = bool(config.generate.get("no_solid_fills", True))
     closed_outlines = bool(config.line_art.get("closed_outlines", True))
 
+    render_kwargs = dict(
+        anatomy_guardrails=anatomy_guardrails,
+        quality_boost=quality_boost,
+        negative_prompt=negative_prompt,
+        no_solid_fills=no_solid_fills,
+        color_mode=config.color_mode,
+        closed_outlines=closed_outlines,
+    )
+
     for i in range(1, total + 1):
         path = prompts_dir / f"{i:0{digits}d}.md"
         if path.exists() and not force:
             skipped += 1
             continue
+        subject = (page_subjects or {}).get(i)
         path.write_text(
             render_prompt(
                 title,
@@ -341,12 +390,8 @@ def generate_prompts(book_dir: Path, config: BookConfig, force: bool = False) ->
                 config.style,
                 consistency,
                 config.prompt_max_chars,
-                anatomy_guardrails=anatomy_guardrails,
-                quality_boost=quality_boost,
-                negative_prompt=negative_prompt,
-                no_solid_fills=no_solid_fills,
-                color_mode=config.color_mode,
-                closed_outlines=closed_outlines,
+                subject=subject,
+                **render_kwargs,
             ),
             encoding="utf-8",
         )
@@ -355,7 +400,36 @@ def generate_prompts(book_dir: Path, config: BookConfig, force: bool = False) ->
     return created, skipped, total
 
 
-def generate_cover_prompt(book_dir: Path, config: BookConfig, force: bool = False) -> str | None:
+def generate_prompts(book_dir: Path, config: BookConfig, force: bool = False) -> tuple[int, int, int]:
+    """Scaffold prompts/001.md .. NNN.md with a [SUBJECT] placeholder on each.
+
+    Never overwrites a file that already exists unless force=True, so
+    page-specific edits survive a rerun. Returns (created, skipped, total)."""
+    return write_prompts(book_dir, config, page_subjects=None, force=force)
+
+
+def load_page_subjects(book_dir: Path) -> dict[int, str]:
+    """Return {page_number: subject_text} for prompts/NNN.md files that
+    already contain a filled subject (first line is not the [SUBJECT]
+    placeholder). Missing or placeholder-only files are omitted, so the
+    caller can tell which pages are done and which are still pending."""
+    prompts_dir = book_dir / "prompts"
+    if not prompts_dir.exists():
+        return {}
+    subjects: dict[int, str] = {}
+    for path in sorted(prompts_dir.glob("[0-9]*.md")):
+        match = _NUMBERED_PROMPT.match(path.name)
+        if not match:
+            continue
+        page = int(match.group(1))
+        text = path.read_text(encoding="utf-8").strip()
+        first_line = text.split("\n", 1)[0] if text else ""
+        if first_line and "[SUBJECT" not in first_line:
+            subjects[page] = first_line
+    return subjects
+
+
+def generate_cover_prompt(book_dir: Path, config: BookConfig, force: bool = False, cover_subject: str | None = None) -> str | None:
     """Writes prompts/cover.md if this book has a cover configured. Returns
     "created", "skipped" (already existed), or None if no cover is set."""
     if not config.cover_filename:
@@ -387,6 +461,7 @@ def generate_cover_prompt(book_dir: Path, config: BookConfig, force: bool = Fals
             negative_prompt=negative_prompt,
             cover_title_text=cover_title_text,
             cover_title_style=cover_title_style,
+            subject=cover_subject,
         ),
         encoding="utf-8",
     )

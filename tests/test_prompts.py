@@ -7,8 +7,10 @@ from src.prompts import (
     _resolved_consistency,
     generate_cover_prompt,
     generate_prompts,
+    load_page_subjects,
     render_cover_prompt,
     render_prompt,
+    write_prompts,
 )
 
 
@@ -292,6 +294,81 @@ class TestPrompts(unittest.TestCase):
             generate_prompts(book_dir, config)
             text = (book_dir / "prompts" / "001.md").read_text(encoding="utf-8")
             self.assertLessEqual(len(text), 200)
+
+    def test_render_prompt_fills_subject_instead_of_placeholder(self):
+        text = render_prompt(
+            "Cats", "Kawaii cats", "Line art.", max_chars=2000, subject="A cute cat on a mat"
+        )
+        self.assertTrue(text.startswith("A cute cat on a mat.\n"))
+        self.assertNotIn("[SUBJECT", text)
+        self.assertIn("Theme: Kawaii cats.", text)
+
+    def test_render_prompt_subject_respected_by_max_chars(self):
+        # A short subject that fits inside the cap; a long style forces the
+        # body to be trimmed while the subject line stays verbatim.
+        text = render_prompt(
+            "Cats", "Kawaii cats", "Very detailed style descriptor. " * 20,
+            max_chars=200, subject="A cat on a mat",
+        )
+        self.assertTrue(text.startswith("A cat on a mat.\n"))
+        self.assertLessEqual(len(text), 200)
+
+    def test_write_prompts_fills_subjects_and_returns_counts(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp)
+            config = make_config(page_count_max=3)
+            created, skipped, total = write_prompts(
+                book_dir,
+                config,
+                page_subjects={1: "A bear", 2: "A fox", 3: "A hare"},
+            )
+            self.assertEqual((created, skipped, total), (3, 0, 3))
+            self.assertEqual(
+                (book_dir / "prompts" / "001.md").read_text(encoding="utf-8").split("\n", 1)[0],
+                "A bear.",
+            )
+            self.assertEqual(
+                (book_dir / "prompts" / "002.md").read_text(encoding="utf-8").split("\n", 1)[0],
+                "A fox.",
+            )
+            self.assertTrue((book_dir / "prompts" / "003.md").read_text(encoding="utf-8").startswith("A hare."))
+
+    def test_write_prompts_skips_existing_unless_force(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp)
+            config = make_config(page_count_max=2)
+            write_prompts(book_dir, config, page_subjects={1: "first", 2: "second"})
+            (book_dir / "prompts" / "001.md").write_text("hand-edited", encoding="utf-8")
+
+            created, skipped, total = write_prompts(
+                book_dir, config, page_subjects={1: "overwrite", 2: "overwrite"}
+            )
+            self.assertEqual((created, skipped, total), (0, 2, 2))
+            self.assertEqual((book_dir / "prompts" / "001.md").read_text(encoding="utf-8"), "hand-edited")
+
+            created, skipped, total = write_prompts(
+                book_dir, config, page_subjects={1: "Overwrite", 2: "Overwrite"}, force=True
+            )
+            self.assertEqual((created, skipped, total), (2, 0, 2))
+            self.assertEqual((book_dir / "prompts" / "001.md").read_text(encoding="utf-8").split("\n", 1)[0], "Overwrite.")
+
+    def test_load_page_subjects_returns_filled_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp)
+            config = make_config(page_count_max=3)
+            write_prompts(
+                book_dir,
+                config,
+                page_subjects={1: "A bear", 3: "A hare"},
+            )
+            # Page 2 stays a placeholder; page 1 and 3 are filled.
+            subjects = load_page_subjects(book_dir)
+            self.assertEqual(subjects, {1: "A bear.", 3: "A hare."})
+
+    def test_load_page_subjects_empty_when_no_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            book_dir = Path(tmp)
+            self.assertEqual(load_page_subjects(book_dir), {})
 
 
 if __name__ == "__main__":
