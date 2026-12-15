@@ -142,13 +142,33 @@ def resolve_size(
     preferred: str = "",
     explicit: str | None = None,
 ) -> str:
-    """CLI --size wins, then RECRAFT_IMAGE_SIZE, then the trim-size default."""
+    """Resolve the Recraft aspect ratio for generation.
+
+    Priority:
+      1. CLI ``--size`` (``explicit``)
+      2. ``book.yaml`` → ``trim_size`` (width_in / height_in) — mapped to the
+         nearest ratio Recraft accepts (``SUPPORTED_RATIOS`` is the mapper)
+      3. ``book.yaml`` → ``consistency.aspect_ratio`` hint (``preferred``)
+      4. ``RECRAFT_IMAGE_SIZE`` env var
+      5. Trim-size default
+    """
     if explicit and explicit.strip():
         return explicit.strip()
+
+    # book.yaml trim_size has priority over the aspect_ratio hint.
+    target = width_in / height_in if height_in else None
+    if target is not None:
+        return choose_size(width_in, height_in, "")
+
+    # Fall back to consistency.aspect_ratio if trim_size is unavailable.
+    if preferred and preferred.strip():
+        return choose_size(width_in, height_in, preferred)
+
     env_size = os.environ.get("RECRAFT_IMAGE_SIZE", "").strip()
     if env_size:
         return env_size
-    return choose_size(width_in, height_in, preferred)
+
+    return choose_size(width_in, height_in, "")
 
 
 def build_payload(

@@ -1,0 +1,17 @@
+[
+  {
+    "page": "001",
+    "url": "https://external.api.recraft.ai/v1/images/generations",
+    "method": "POST",
+    "headers": {
+      "Authorization": "Bearer <REDACTED>",
+      "Content-Type": "application/json"
+    },
+    "body": "{\"prompt\": \"Classic nail polish bottle with a big bow on the cap.\\nTheme: Cozy nail salon and self-care scenes for adults: bold chunky nail polish bottles, manicure tools, spa prep, beauty rituals, vanity items, and elegant nail art designs. One clear focal subject per page with thick, smooth outlines and generous open spaces, designed for alcohol markers (such as Ohuhu) and colored pencils.\\nStyle: Strictly bold and easy vector-like black-and-white line art. Thick, smooth, uniform black outlines with rounded corners and generous open spaces inside shapes. Pure flat 2D line art only: zero shading, zero cross-hatching, zero stippling, zero gray tones, zero gradients, and zero solid black fills except tiny pupils or dots where naturally required. Pure white background and pure black ink lines. Bold chunky nail designs: large hearts, stars, swirls, cherries, bows, French tips.\\nTechnical: clean bold closed outlines, no gaps in linework, pure white background, centered composition, fills whole page except margins, coloring book page, kid-friendly.\\nAnatomy: correct anatomy \\u2014 exactly two hands, proper fingers and toes, no extra limbs, no distorted faces, no merged body parts.\\nFills: outlines only \\u2014 no solid black fills, no silhouettes; all interiors stay white and colorable.\\nColor: black-and-white line art only \\u2014 no color, no gradients, no shading.\\nNegative: no text, no watermark, no signature, no logo, no frame, no border.\\nCharacter style: same rounded cozy style throughout the book.\\nLine style: consistent thick smooth bold outlines on every page.\\nComplexity: low \\u2014 bold and easy, large open areas.\\nTarget audience: adults.\\nAspect ratio: 1:1 square.\\n\\nCRITICAL: pure black-and-white line art ONLY. Black is for thin outlines and fine details ONLY \\u2014 NEVER fill large areas, shapes, or backgrounds solid black. All interiors and backgrounds stay pure white so a child can color them in. No solid black fills, no silhouettes, no heavy black patches.\", \"model\": \"recraftv4_1\", \"size\": \"1:1\", \"image_format\": \"png\", \"response_format\": \"url\", \"style_id\": \"15b56a5a-b86d-4aab-b9ac-a4d5ae064837\"}",
+    "content_type": "application/json",
+    "style_reference_files": [],
+    "model": "recraftv4_1",
+    "size": "1:1",
+    "upscale": "crisp"
+  }
+]

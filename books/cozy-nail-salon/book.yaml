@@ -18,10 +18,9 @@ style: >-
 
 trim_size:
   width_in: 8.5
-  height_in: 8.5
+  height_in: 11
 
 dpi: 300
-prompt_max_chars: 2000
 
 page_count:
   min: 100
@@ -67,6 +66,7 @@ generate:
   prompt_quality_boost: true
   prompt_negative: ""
   cover_title_text: false
+  prompt_max_chars: 20000
 
 cover_text:
   enabled: true
