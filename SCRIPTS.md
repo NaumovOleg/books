@@ -297,3 +297,85 @@ books/my-book/
   страница, апскейл). Смотрите `qa/report.html`.
 - **FAILED** — битая картинка, неверное число страниц или ошибка PDF. Исправьте
   и пересоберите.
+
+## Обработка (перерисовка) одной картинки
+
+Если нужна не вся книга, а только одна страница (или обложка), используйте
+`regenerate` — он берёт промпт из `prompts/`, отправляет его генератору
+(Recraft, провайдер из `book.yaml`) и перезаписывает **только** этот файл в
+`input/`. Остальные страницы и папки `work/`/`output/` не трогаются.
+
+```
+python kdp.py regenerate books/<имя> <страница>
+```
+
+Примеры:
+
+```
+# одна страница — найдёт prompts/025.md и перезапишет input/025.png
+python kdp.py regenerate books/my-book 25
+
+# обложка — найдёт prompts/cover.md и перезапишет input/cover.png
+python kdp.py regenerate books/my-book cover
+
+# несколько страниц сразу
+python kdp.py regenerate books/my-book 025 031
+
+# проверка без отправки запросов (только какие промпты найдутся)
+python kdp.py regenerate books/my-book 25 --dry-run
+
+# без сети: записать быстрые запросы в request.json, не тратя кредиты
+python kdp.py regenerate books/my-book 25 --quiet
+```
+
+Возвращаемый код `0` — изображение перегенерировано; код `1` — промпт не
+найден или генератор вернул ошибку.
+
+Отличие от `build`: `build` перерабатывает **все** картинки из `input/`
+через конвейер (чёрно-белое, подгон под размер страницы, PDF) и не делает
+AI-запросов. `regenerate` рисует заново конкретную картинку через генератор,
+а потом её можно собрать в PDF обычным `build`.
+
+## Сборка PDF из уже готовых картинок (build)
+
+Когда все картинки уже лежат в `input/` (вы положили их сами или
+перегенерировали через `regenerate`), запустите `build` — он не генерирует
+ничего nouveau, а только перерабатывает то, что есть в `input/`, и собирает
+PDF для KDP.
+
+```
+python kdp.py build books/<имя>
+```
+
+Что делает `build`:
+
+- Читает все картинки из `books/<имя>/input/` (в т.ч. обложку `cover.png`, если задана в `book.yaml`).
+- Превращает каждую в ч/б, подгоняет под размер страницы (trim size × DPI) с белыми полями по краям.
+- Рисует название на обложке (если `cover_text.enabled`), собирает `cover.pdf` (разворот: задняя сторона + корешок + передняя с вылетом 0.125 in), `cover_front.pdf` и `cover.png`.
+- Пишет `output/interior.pdf`, `output/interior.zip`, `output/manifest.json`.
+- Проверяет всё и пишет `qa/report.json` + `qa/report.html`.
+
+Примеры:
+
+```
+# собрать всю книгу в PDF
+python kdp.py build books/christmas-girl-dog
+
+# то же, но по краткому имени (папка books/ подставляется автоматически)
+python kdp.py build christmas-forest-animals
+
+# если сборка упала — исправить проблему в input/ (заменить плохую картинку)
+# и снова запустить build (он пересоберёт всё заново, work/output/qa wipe)
+python kdp.py clean books/christmas-girl-dog
+python kdp.py build books/christmas-girl-dog
+```
+
+Коды возврата:
+
+- `0` — PDF собран, статус PASS или WARNING. Можно загружать на KDP (проверьте `qa/report.html` перед загрузкой).
+- `1` — FAILED: битая картинка, неверное число страниц или ошибка PDF. Исправьте и пересоберите.
+
+После успешного `build` загружайте на kdp.amazon.com:
+
+- `output/interior.pdf` — как manuscrit (внутренний блок).
+- `output/cover.pdf` — как обложку (готовый разворот, а не `cover.png`).

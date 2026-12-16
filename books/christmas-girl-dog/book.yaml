@@ -58,6 +58,12 @@ line_art:
   unsharp_radius: 1.0 # Радиус UnsharpMask.
   unsharp_percent: 150 # Сила усиления (проценты).
   unsharp_threshold: 3 # Порог UnsharpMask (игнорируем слабые переходы).
+  border:
+    enabled: true # draw rounded-corner frame at build time (interior pages only)
+    margin_in: 0.40 # gap from page edge to outer edge of border
+    width_in: 0.08 # border line thickness in inches
+    padding_in: 0 # gap between inner edge of border and artwork
+    corner_radius_in: 0.45 # corner radius of the frame
 
 blank_page:
   action: warning
