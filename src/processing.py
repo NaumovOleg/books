@@ -135,37 +135,6 @@ def _draw_filled_rounded_rectangle(
     draw.pieslice([x1 - 2 * radius, y1 - 2 * radius, x1, y1], 0, 90, fill=fill)              # bottom-right
 
 
-def _draw_filled_rounded_rectangle(
-    draw: ImageDraw.ImageDraw,
-    x0: int,
-    y0: int,
-    x1: int,
-    y1: int,
-    radius: int,
-    fill: tuple[int, int, int] = (0, 0, 0),
-) -> None:
-    """Draw a filled rounded rectangle.
-
-    Pillow's ImageDraw has no rounded_rectangle in older versions, so the
-    shape is built from a center rectangle, two side rectangles, and four
-    corner pieslices. Deterministic — no randomness, no external assets.
-    """
-    radius = max(0, min(radius, (x1 - x0) // 2, (y1 - y0) // 2))
-    if radius == 0:
-        draw.rectangle([x0, y0, x1, y1], fill=fill)
-        return
-    # Center band
-    draw.rectangle([x0 + radius, y0, x1 - radius, y1], fill=fill)
-    # Side bands
-    draw.rectangle([x0, y0 + radius, x0 + radius, y1 - radius], fill=fill)
-    draw.rectangle([x1 - radius, y0 + radius, x1, y1 - radius], fill=fill)
-    # Corners
-    draw.pieslice([x0, y0, x0 + 2 * radius, y0 + 2 * radius], 180, 270, fill=fill)           # top-left
-    draw.pieslice([x1 - 2 * radius, y0, x1, y0 + 2 * radius], 270, 360, fill=fill)           # top-right
-    draw.pieslice([x0, y1 - 2 * radius, x0 + 2 * radius, y1], 90, 180, fill=fill)            # bottom-left
-    draw.pieslice([x1 - 2 * radius, y1 - 2 * radius, x1, y1], 0, 90, fill=fill)              # bottom-right
-
-
 def apply_border_to_image(
     img: Image.Image,
     config: BookConfig,

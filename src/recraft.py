@@ -302,6 +302,7 @@ def resolve_style_settings(
     book_dir: Path,
     model: str | None = None,
     style_id: str | None = None,
+    no_style: bool = False,
 ) -> tuple[str, str | None, list[Path] | None]:
     """Resolve the style to use for generation.
 
@@ -310,11 +311,18 @@ def resolve_style_settings(
     2. Images in ``references/`` (upload as ``style_references`` each time).
     3. No style at all.
 
+    When ``no_style`` is true, ``style.json`` and ``references/`` are ignored
+    and generation runs without any style.
+
     Returns ``(resolved_model, resolved_style_id, reference_paths)``.
     """
     from .style import list_reference_images, load_style_id
 
     resolved_model = resolve_model(model)
+
+    if no_style:
+        return resolved_model, None, None
+
     saved_style_id = load_style_id(book_dir)
     reference_images: list[Path] = []
 
@@ -481,6 +489,7 @@ def generate_book(
     no_solid_fills: bool = True,
     skip_existing: bool = True,
     quiet: bool = False,
+    no_style: bool = False,
 ) -> int:
     """POST one Recraft request per prompt file and save results in input/.
 
@@ -492,6 +501,9 @@ def generate_book(
     they are uploaded as ``style_references`` on each request. When
     references are used and ``RECRAFT_MODEL`` is not set, the model switches
     to ``recraftv4_styles`` — Recraft's dedicated style-consistent model.
+
+    When ``no_style`` is true, ``style.json`` and ``references/`` are ignored
+    and generation runs without any style.
 
     When ``quiet`` is true (or QUIET=true env), requests are not sent to
     Recraft — they are serialized to ``<book_dir>/request.json`` for
@@ -509,7 +521,7 @@ def generate_book(
     # the per-request style creation charge. Only falls back to uploading
     # reference files directly when no saved style exists.
     resolved_model, resolved_style_id, reference_images = resolve_style_settings(
-        book_dir, model=resolved_model, style_id=style_id
+        book_dir, model=resolved_model, style_id=style_id, no_style=no_style
     )
     if reference_images:
         total_kb = sum(p.stat().st_size for p in reference_images) / 1024

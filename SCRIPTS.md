@@ -11,9 +11,9 @@
 |---|---|---|
 | `prompts <book_dir>` | Создаёт заготовки промптов `prompts/001.md … NNN.md` и `cover.md` из `book.yaml` | `--force` перезаписывает промпты и удаляет пронумерованные файлы сверх нового `page_count` (по умолчанию — нет). При первом запуске создаёт `book.yaml` и папки `input/work/output/qa` |
 | `create-style <book_dir>` | Создаёт стиль Recraft из картинок в `references/` и сохраняет его `id` в `style.json` | `--model M` (по умолчанию `recraftv4_styles`), `--match flexible\|precise`. Загружает все PNG/JPG/WEBP из `books/<name>/references/` в Recraft `/v1/styles` |
-| `generate <book_dir>` | Отправляет промпты Recraft и скачивает картинки в `input/` | `--dry-run`, `--limit N`, `--start N` (продолжить со страницы N), `--delay S`, `--include-cover` / `--no-include-cover`, `--quiet`. Провайдер — из `book.yaml` (только `recraft`), модель/качество — из `.env`, стиль — из `style.json` или `references/` |
-| `regenerate <book_dir> <страница...>` | Перегенерирует конкретные картинки из их промптов, перезаписывая `input/` | `--dry-run`, `--quiet`. `25` найдёт `025.md`, `cover` — `cover.md`. Настройки те же, что у `generate` |
-| `build <book_dir>` | Полный пайплайн: `input/` → `output/interior.pdf`, `cover.pdf` (разворот для KDP), `cover_front.pdf`, `cover.png`, `interior.zip`, `manifest.json`, `qa/` | Перед сборкой удаляет `work/`, `output/`, `qa/`. `input/` не трогает. Код 0 = PASS/WARNING, 1 = FAILED |
+| `generate <book_dir> [страница...]` | Отправляет промпты Recraft и скачивает картинки в `input/` | Без страниц — генерация всей книги. Со страницами — только указанные (как `regenerate`, в `input/`). `--dry-run`, `--limit N`, `--start N` (продолжить со страницы N), `--delay S`, `--include-cover` / `--no-include-cover`, `--quiet`, `--no-style`. Провайдер — из `book.yaml` (только `recraft`), модель/качество — из `.env`, стиль — из `style.json` или `references/` |
+| `regenerate <book_dir> <страница...>` | Перегенерирует конкретные картинки в `input/` из их промптов | То же, что `generate <book_dir> <страница...>`. `25` найдёт `025.md`, `cover` — `cover.md`. `--dry-run`, `--quiet`, `--no-style`. Пишет в `input/`, не в `tmp/` |
+| `build <book_dir> [страница...]` | Полный пайплайн: `input/` → `output/interior.pdf`, `cover.pdf` (разворот для KDP), `cover_front.pdf`, `cover.png`, `interior.zip`, `manifest.json`, `qa/` | Без страниц — собирает всю книгу в `output/`. Со страницами — только указанные, в `books/<имя>/tmp/` (`work/`, `output/`, `qa/` не затрагиваются). Перед полной сборкой удаляет `work/`, `output/`, `qa/`. `input/` не трогает. Код 0 = PASS/WARNING, 1 = FAILED |
 | `validate <book_dir>` | Проверяет исходники и уже собранный PDF, ничего не пересобирает | Только чтение; нужен существующий `book.yaml` |
 | `status <book_dir>` | Показывает конфиг, количество страниц и последний статус QA | Только чтение; удобно вызывать до/после каждого шага |
 | `metadata <book_dir>` | Пишет `books/<name>/metadata.md` — шпаргалку для формы KDP | `--force` перезаписывает существующий файл. Запускать после чистой сборки |
@@ -200,11 +200,22 @@ python kdp.py regenerate books/my-book 25 --quiet   # только запись 
 
 Перезаписывается только указанный файл в `input/`; остальные страницы не
 трогаются. Стиль берётся из `style.json` (если есть) или из `references/`.
+То же самое делает `python kdp.py generate books/my-book 25` — команды
+`generate` (со страницами) и `regenerate` объединены и пишут в `input/`,
+а не в `tmp/`.
 
 ### Шаг 7. Собрать PDF
 
 ```
 python kdp.py build books/my-book
+```
+
+Без страниц собирается вся книга в `output/`. Если нужна только проверка
+отдельных страниц, соберите их в `tmp/` (не трогая `output/`/`input/`):
+
+```
+python kdp.py build books/my-book 25 031      # только страницы 25 и 31 → tmp/pages/
+python kdp.py build books/my-book cover        # только обложка → tmp/pages/
 ```
 
 Сборка читает `input/`, заново создаёт `work/`, `output/`, `qa/` и выдаёт
@@ -276,6 +287,7 @@ books/my-book/
 ├── style.json         сохранённый style_id от create-style (после создания)
 ├── prompts/           промпты, по одному файлу на страницу
 ├── input/             исходные картинки (пишут только generate / regenerate)
+├── tmp/pages/         выборочная сборка отдельных страниц (`build <страница...>`)
 ├── work/pages/        промежуточные страницы (пересоздаются при build)
 ├── output/
 │   ├── interior.pdf   ← manuscript для KDP

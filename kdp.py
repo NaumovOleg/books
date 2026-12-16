@@ -82,6 +82,10 @@ def cmd_build(args: argparse.Namespace) -> int:
     output_dir = book_dir / "output"
     qa_dir = book_dir / "qa"
 
+    requested_pages = getattr(args, "pages", None) or []
+    if requested_pages:
+        return _cmd_build_tmp(book_dir, config, requested_pages)
+
     # Idempotent rebuild: wipe generated dirs, never touch input/.
     for d in (work_dir, output_dir, qa_dir):
         shutil.rmtree(d, ignore_errors=True)
@@ -122,146 +126,14 @@ def cmd_build(args: argparse.Namespace) -> int:
 
     issues: list[valmod.Issue] = []
     cover_info = None
-    if cover_path is not None:
-        try:
-            loaded_cover = imgmod.safe_open(cover_path)
-        except imgmod.ImageDecodeError as e:
-            print("BUILD FAILED\n")
-            print(f"Invalid cover image:\n{e.path.name}\n")
-            print(f"Reason:\n{e.reason}")
-            return 1
-        # Covers ignore the extra interior inset, so measure their resolution
-        # against the same margin the cover-processing step actually uses.
-        issues += valmod.check_source_resolution(
-            f"COVER: {cover_path.name}",
-            loaded_cover.width,
-            loaded_cover.height,
-            replace(config, extra_safe_margin_in=0.0),
-        )
-        # Covers are full-bleed: the extra interior-edge inset must not apply.
-        # Use safe_margin_in=0 so the cover art bleeds to the edge of the
-        # trim-size canvas. Directly resize to exact canvas dimensions so the
-        # cover art fills the entire page without any interior-safe-margin fields.
-        cover_w_px = config.width_px
-        cover_h_px = config.height_px
-        cover_resized = loaded_cover.image.resize(
-            (cover_w_px, cover_h_px), Image.LANCZOS
-        )
-        # Add minimal white border only if image is smaller than canvas (shouldn't happen
-        # with normal cover art, but safety net).
-        if cover_resized.size[0] < cover_w_px or cover_resized.size[1] < cover_h_px:
-            cover_canvas = Image.new("RGB", (cover_w_px, cover_h_px), (255, 255, 255))
-            offset = ((cover_w_px - cover_resized.size[0]) // 2,
-                      (cover_h_px - cover_resized.size[1]) // 2)
-            cover_canvas.paste(cover_resized, offset)
-            cover_resized = cover_canvas
-        cover_processed = type('obj', (object,), {'image': cover_resized})()
-        loaded_cover.image.close()
-        cover_image = covermod.add_cover_text(cover_processed.image, config)
-        cover_out_path = output_dir / "cover.png"
-        cover_image.save(cover_out_path, format="PNG", dpi=(config.dpi, config.dpi))
-        cover_info = {
-            "source": cover_path.name,
-            "source_dimensions": [loaded_cover.width, loaded_cover.height],
-            "output_dimensions": list(config.canvas_size),
-            "output_path": "cover.png",
-            "file_hash": loaded_cover.file_hash,
-        }
-
+    cover_out_path = output_dir / "cover.png"
     cover_pdf_path = output_dir / "cover.pdf"
     cover_front_pdf_path = output_dir / "cover_front.pdf"
-    if config.output_pdf and cover_info is not None:
-        # KDP wants one wraparound cover PDF: back + spine + front, with bleed
-        # on the outside edges only. Each panel is trim size plus bleed on its
-        # OUTER edge only (the inner edge abuts the spine directly), so the
-        # wrap width is 2*trim + spine + 2*bleed — matching the PDF page size
-        # exactly with no horizontal squishing. Build that from the titled
-        # cover; the back is plain white unless cover_back names an image in
-        # input/.
-        bleed_px = round(float(config.cover_bleed_in) * config.dpi)
-        panel_w = config.width_px + bleed_px        # trim width + one outer bleed edge
-        panel_h = config.height_px + 2 * bleed_px   # trim height + top + bottom bleed
-
-        def _fit_panel(source: Image.Image) -> Image.Image:
-            scale = max(panel_w / source.width, panel_h / source.height)
-            resized_w = max(1, round(source.width * scale))
-            resized_h = max(1, round(source.height * scale))
-            scaled = source.resize((resized_w, resized_h), Image.LANCZOS)
-            left = (resized_w - panel_w) // 2
-            top = (resized_h - panel_h) // 2
-            return scaled.crop((left, top, left + panel_w, top + panel_h))
-
-        with Image.open(cover_out_path) as fh:
-            titled = fh.convert("RGB")
-        front_panel = _fit_panel(titled)
-        front_bleed_path = work_dir / "cover_bleed.png"
-        front_panel.save(front_bleed_path, format="PNG", dpi=(config.dpi, config.dpi))
-
-        # Reference only: the front cover on its own, still full-bleed.
-        front_w_in = config.width_in + 2 * config.cover_bleed_in
-        front_h_in = config.height_in + 2 * config.cover_bleed_in
-        pdfmod.build_cover_pdf(front_bleed_path, cover_front_pdf_path, front_w_in, front_h_in)
-
-        if cover_back_path is not None:
-            try:
-                loaded_back = imgmod.safe_open(cover_back_path)
-            except imgmod.ImageDecodeError as e:
-                print("BUILD FAILED\n")
-                print(f"Invalid back cover image:\n{e.path.name}\n")
-                print(f"Reason:\n{e.reason}")
-                return 1
-            back_trim = loaded_back.image.convert("RGB").resize(
-                (config.width_px, config.height_px), Image.LANCZOS
-            )
-            loaded_back.image.close()
-            back_panel = _fit_panel(back_trim)
-        else:
-            # Use the front cover image for the back when no separate back cover is configured.
-            back_panel = front_panel
-
-        spine_in = float(config.spine_width_in)
-        spine_px = round(spine_in * config.dpi)
-        wrap_w = 2 * panel_w + spine_px       # = 2*trim + spine + 2*bleed
-        wrap = Image.new("RGB", (wrap_w, panel_h), (255, 255, 255))
-        wrap.paste(back_panel, (0, 0))
-        wrap.paste(front_panel, (panel_w + spine_px, 0))
-        # Give the narrow spine a calm colour sampled from the front edge.
-        sample = front_panel.crop(
-            (
-                0,
-                bleed_px,
-                max(1, min(40, panel_w // 10)),
-                panel_h - bleed_px,
-            )
-        )
-        spine_rgb = tuple(int(v) for v in ImageStat.Stat(sample).mean)
-        for x in range(panel_w, panel_w + spine_px):
-            for y in range(panel_h):
-                wrap.putpixel((x, y), spine_rgb)
-        wrap_path = work_dir / "cover_wrap.png"
-        wrap.save(wrap_path, format="PNG", dpi=(config.dpi, config.dpi))
-
-        cover_w_in = 2 * config.width_in + spine_in + 2 * config.cover_bleed_in
-        cover_h_in = config.height_in + 2 * config.cover_bleed_in
-        pdfmod.build_cover_pdf(wrap_path, cover_pdf_path, cover_w_in, cover_h_in)
-        cover_check = pdfmod.validate_pdf(cover_pdf_path, 1, cover_w_in, cover_h_in)
-        if not (
-            cover_check.exists
-            and cover_check.opens
-            and cover_check.page_count_matches
-            and cover_check.all_pages_match_size
-        ):
-            issues.append(
-                valmod.Issue(
-                    "ERROR",
-                    "cover_pdf_invalid",
-                    f"Cover PDF failed validation: {cover_check.error or 'unexpected page size/count'}",
-                )
-            )
-        cover_info["output_pdf"] = "cover.pdf"
-        cover_info["output_front_pdf"] = "cover_front.pdf"
-        cover_info["pdf_size_in"] = [round(cover_w_in, 3), round(cover_h_in, 3)]
-        cover_info["spine_in"] = round(spine_in, 3)
+    required_cover = config.cover_filename is not None
+    cover_info, cover_issues = _build_cover(
+        config, input_dir, output_dir, work_dir, required=required_cover
+    )
+    issues += cover_issues
 
     digits = _page_digits(pages_found)
     manifest_entries: list[manifestmod.PageEntry] = []
@@ -399,6 +271,282 @@ def cmd_build(args: argparse.Namespace) -> int:
             print(f"  [{i.level}] {i.code}: {i.message}")
 
     return 0 if status != "FAILED" else 1
+
+
+def _cmd_build_tmp(book_dir: Path, config: cfgmod.BookConfig, requested: list[str]) -> int:
+    """Build only the requested pages into ``books/<name>/tmp/``.
+
+    Never touches ``input/``, ``work/``, ``output/`` or ``qa/``. Useful for
+    quickly re-processing a single page (or a few pages) without rebuilding
+    the whole book.
+    """
+    input_dir = book_dir / "input"
+    tmp_dir = book_dir / "tmp"
+    pages_tmp_dir = tmp_dir / "pages"
+    pages_tmp_dir.mkdir(parents=True, exist_ok=True)
+
+    all_source_paths = imgmod.discover_images(input_dir)
+    excluded: set[Path] = set()
+    cover_path = None
+    cover_back_path = None
+    for name, target in (
+        (config.cover_filename, "cover"),
+        (config.cover_back_filename, "cover_back"),
+    ):
+        if not name:
+            continue
+        matches = [p for p in all_source_paths if p.name == name]
+        if not matches:
+            print(f"BUILD FAILED\nConfigured {target} image not found in {input_dir}:\n{name}")
+            return 1
+        excluded.add(matches[0])
+        if target == "cover":
+            cover_path = matches[0]
+        else:
+            cover_back_path = matches[0]
+    interior = [p for p in all_source_paths if p not in excluded]
+
+    # Resolve user-supplied page specs to concrete source paths.
+    resolved: list[tuple[str, Path]] = []  # (label, source_path)
+    for raw in requested:
+        name = raw.strip().lower()
+        if name.isdigit():
+            idx = int(name) - 1
+            if idx < 0 or idx >= len(interior):
+                print(
+                    f"No interior page {raw} in {input_dir} "
+                    f"(interior pages: 1-{len(interior)})"
+                )
+                return 1
+            resolved.append((f"page {raw}", interior[idx]))
+        elif name == "cover" and cover_path is not None:
+            resolved.append(("cover", cover_path))
+        elif name == "cover_back" and cover_back_path is not None:
+            resolved.append(("cover_back", cover_back_path))
+        else:
+            match = next((p for p in all_source_paths if p.stem.lower() == name), None)
+            if match is None:
+                print(f"No image '{raw}' found in {input_dir}")
+                return 1
+            resolved.append((raw, match))
+
+    if not resolved:
+        print("No pages to build.")
+        return 1
+
+    digits = max(3, len(str(len(all_source_paths))))
+    processed = 0
+    issues: list[valmod.Issue] = []
+    for label, src_path in resolved:
+        try:
+            loaded = imgmod.safe_open(src_path)
+        except imgmod.ImageDecodeError as e:
+            print(f"BUILD FAILED\nInvalid image:\n{e.path.name}\nReason:\n{e.reason}")
+            return 1
+
+        result = procmod.process_image(loaded.image, config)
+        loaded.image.close()
+
+        out_name = f"{src_path.stem}.png"
+        out_path = pages_tmp_dir / out_name
+        result.image.save(out_path, format="PNG", dpi=(config.dpi, config.dpi))
+
+        issues += valmod.check_blank_page(src_path.name, result.nonwhite_fraction, config)
+        issues += valmod.check_solid_fill(src_path.name, result.solid_black_fraction, config)
+        print(f"{label}: {src_path.name} -> {out_path}")
+        processed += 1
+
+    status = valmod.overall_status(issues)
+    banner = "TMP BUILD COMPLETE" if status != "FAILED" else "TMP BUILD FAILED"
+    print(f"\n{banner}\n")
+    print(f"Pages requested: {len(resolved)}")
+    print(f"Pages processed: {processed}")
+    print(f"Output: {pages_tmp_dir}")
+    if status != "PASS":
+        for i in issues:
+            print(f"  [{i.level}] {i.code}: {i.message}")
+
+    return 0 if status != "FAILED" else 1
+
+
+def _build_cover(
+    config: cfgmod.BookConfig,
+    input_dir: Path,
+    output_dir: Path,
+    work_dir: Path,
+    *,
+    required: bool = False,
+) -> tuple[dict | None, list[valmod.Issue]]:
+    """Render cover.png + cover.pdf (+ cover_front.pdf) from source cover images.
+
+    Never touches input/. Returns (cover_info, issues). When a cover is
+    configured but its image file is missing (or invalid), an ERROR issue is
+    recorded and cover_info is returned as None so the caller can fail the
+    build. When no cover is configured at all, returns (None, []).
+    """
+    issues: list[valmod.Issue] = []
+    cover_filename = config.cover_filename
+    cover_back_filename = config.cover_back_filename
+
+    cover_path = None
+    cover_back_path = None
+    if cover_filename:
+        matches = [p for p in imgmod.discover_images(input_dir) if p.name == cover_filename]
+        if not matches:
+            issues.append(
+                valmod.Issue(
+                    "ERROR",
+                    "cover_missing",
+                    f"Configured cover image not found in {input_dir}:\n{cover_filename}",
+                )
+            )
+            return None, issues
+        cover_path = matches[0]
+    if cover_back_filename:
+        back_matches = [
+            p for p in imgmod.discover_images(input_dir) if p.name == cover_back_filename
+        ]
+        if back_matches:
+            cover_back_path = back_matches[0]
+
+    if cover_path is None:
+        # No cover configured at all — not an error.
+        return None, issues
+
+    try:
+        loaded_cover = imgmod.safe_open(cover_path)
+    except imgmod.ImageDecodeError as e:
+        issues.append(
+            valmod.Issue("ERROR", "invalid_image", f"{e.path.name}: {e.reason}")
+        )
+        return None, issues
+
+    # Covers ignore the extra interior inset; measure against the margin the
+    # cover-processing step actually uses (extra_safe_margin_in = 0).
+    issues += valmod.check_source_resolution(
+        f"COVER: {cover_path.name}",
+        loaded_cover.width,
+        loaded_cover.height,
+        replace(config, extra_safe_margin_in=0.0),
+    )
+    # Covers are full-bleed: resize directly to the exact trim canvas so the
+    # art fills the page; add a white border only if the source is smaller.
+    cover_w_px = config.width_px
+    cover_h_px = config.height_px
+    cover_resized = loaded_cover.image.resize((cover_w_px, cover_h_px), Image.LANCZOS)
+    if cover_resized.size[0] < cover_w_px or cover_resized.size[1] < cover_h_px:
+        cover_canvas = Image.new("RGB", (cover_w_px, cover_h_px), (255, 255, 255))
+        offset = (
+            (cover_w_px - cover_resized.size[0]) // 2,
+            (cover_h_px - cover_resized.size[1]) // 2,
+        )
+        cover_canvas.paste(cover_resized, offset)
+        cover_resized = cover_canvas
+    cover_processed = type("obj", (object,), {"image": cover_resized})()
+    loaded_cover.image.close()
+    cover_image = covermod.add_cover_text(cover_processed.image, config)
+    cover_out_path = output_dir / "cover.png"
+    cover_image.save(cover_out_path, format="PNG", dpi=(config.dpi, config.dpi))
+
+    cover_info: dict = {
+        "source": cover_path.name,
+        "source_dimensions": [loaded_cover.width, loaded_cover.height],
+        "output_dimensions": list(config.canvas_size),
+        "output_path": "cover.png",
+        "file_hash": loaded_cover.file_hash,
+    }
+
+    # --- Cover PDF (wraparound: back + spine + front, bleed outside only) ---
+    bleed_px = round(float(config.cover_bleed_in) * config.dpi)
+    panel_w = config.width_px + bleed_px        # trim width + one outer bleed edge
+    panel_h = config.height_px + 2 * bleed_px   # trim height + top + bottom bleed
+
+    def _fit_panel(source: Image.Image) -> Image.Image:
+        scale = max(panel_w / source.width, panel_h / source.height)
+        resized_w = max(1, round(source.width * scale))
+        resized_h = max(1, round(source.height * scale))
+        scaled = source.resize((resized_w, resized_h), Image.LANCZOS)
+        left = (resized_w - panel_w) // 2
+        top = (resized_h - panel_h) // 2
+        return scaled.crop((left, top, left + panel_w, top + panel_h))
+
+    with Image.open(cover_out_path) as fh:
+        titled = fh.convert("RGB")
+    front_panel = _fit_panel(titled)
+    front_bleed_path = work_dir / "cover_bleed.png"
+    front_panel.save(front_bleed_path, format="PNG", dpi=(config.dpi, config.dpi))
+
+    front_w_in = config.width_in + 2 * config.cover_bleed_in
+    front_h_in = config.height_in + 2 * config.cover_bleed_in
+    pdfmod.build_cover_pdf(
+        front_bleed_path, output_dir / "cover_front.pdf", front_w_in, front_h_in
+    )
+
+    if cover_back_path is not None:
+        try:
+            loaded_back = imgmod.safe_open(cover_back_path)
+        except imgmod.ImageDecodeError as e:
+            issues.append(
+                valmod.Issue("ERROR", "invalid_image", f"{e.path.name}: {e.reason}")
+            )
+            return cover_info, issues
+        back_trim = loaded_back.image.convert("RGB").resize(
+            (config.width_px, config.height_px), Image.LANCZOS
+        )
+        loaded_back.image.close()
+        back_panel = _fit_panel(back_trim)
+    else:
+        # Use the front cover image for the back when no separate back cover.
+        back_panel = front_panel
+
+    spine_in = float(config.spine_width_in)
+    spine_px = round(spine_in * config.dpi)
+    wrap_w = 2 * panel_w + spine_px       # = 2*trim + spine + 2*bleed
+    wrap = Image.new("RGB", (wrap_w, panel_h), (255, 255, 255))
+    wrap.paste(back_panel, (0, 0))
+    wrap.paste(front_panel, (panel_w + spine_px, 0))
+    # Give the narrow spine a calm colour sampled from the front edge.
+    sample = front_panel.crop(
+        (
+            0,
+            bleed_px,
+            max(1, min(40, panel_w // 10)),
+            panel_h - bleed_px,
+        )
+    )
+    spine_rgb = tuple(int(v) for v in ImageStat.Stat(sample).mean)
+    for x in range(panel_w, panel_w + spine_px):
+        for y in range(panel_h):
+            wrap.putpixel((x, y), spine_rgb)
+    wrap_path = work_dir / "cover_wrap.png"
+    wrap.save(wrap_path, format="PNG", dpi=(config.dpi, config.dpi))
+
+    cover_w_in = 2 * config.width_in + config.spine_width_in + 2 * config.cover_bleed_in
+    cover_h_in = config.height_in + 2 * config.cover_bleed_in
+    pdfmod.build_cover_pdf(wrap_path, output_dir / "cover.pdf", cover_w_in, cover_h_in)
+
+    cover_check = pdfmod.validate_pdf(
+        output_dir / "cover.pdf", 1, cover_w_in, cover_h_in
+    )
+    if not (
+        cover_check.exists
+        and cover_check.opens
+        and cover_check.page_count_matches
+        and cover_check.all_pages_match_size
+    ):
+        issues.append(
+            valmod.Issue(
+                "ERROR",
+                "cover_pdf_invalid",
+                f"Cover PDF failed validation: {cover_check.error or 'unexpected page size/count'}",
+            )
+        )
+
+    cover_info["output_pdf"] = "cover.pdf"
+    cover_info["output_front_pdf"] = "cover_front.pdf"
+    cover_info["pdf_size_in"] = [round(cover_w_in, 3), round(cover_h_in, 3)]
+    cover_info["spine_in"] = round(spine_in, 3)
+    return cover_info, issues
 
 
 def cmd_validate(args: argparse.Namespace) -> int:
@@ -748,6 +896,18 @@ def cmd_generate(args: argparse.Namespace) -> int:
     _ensure_book_dirs(book_dir)
     config = cfgmod.load_config(book_dir)
 
+    if args.pages:
+        prompts_dir = book_dir / "prompts"
+        names = _resolve_prompt_names(prompts_dir, args.pages)
+        if names is None:
+            return 1
+        return _generate_selected(
+            book_dir, config, names,
+            dry_run=args.dry_run,
+            quiet=bool(getattr(args, "quiet", False)) or recraftmod.is_quiet(),
+            no_style=args.no_style,
+        )
+
     if not any((book_dir / "prompts").glob("*.md")):
         print(
             f"No prompt files in {book_dir / 'prompts'} — run "
@@ -760,6 +920,7 @@ def cmd_generate(args: argparse.Namespace) -> int:
     no_solid_fills = bool(config.generate.get("no_solid_fills", True))
     skip_existing = getattr(args, "skip_existing", True)
     quiet = bool(getattr(args, "quiet", False)) or recraftmod.is_quiet()
+    no_style = bool(args.no_style)
     if provider == "recraft":
         settings = recraftmod.settings_from_config(config)
         done = recraftmod.generate_book(
@@ -777,28 +938,12 @@ def cmd_generate(args: argparse.Namespace) -> int:
             no_solid_fills=no_solid_fills,
             skip_existing=skip_existing,
             quiet=quiet,
+            no_style=no_style,
             **settings,
         )
     else:
         print(f"Unsupported provider: {provider}. Only 'recraft' is supported.")
         return 1
-
-    # Also check for cover_back prompt and generate if it exists
-    prompts_dir = book_dir / "prompts"
-    cover_back_prompt = prompts_dir / "cover_back.md"
-    if cover_back_prompt.exists() and cover_back_prompt not in [p for p in prompts_dir.glob("*.md")]:
-        # The generate_book function may not have included it,
-        # so generate it now
-        import subprocess
-        result = subprocess.run(
-            ["python3", "kdp.py", "regenerate", str(book_dir), "cover_back"],
-            capture_output=True, text=True,
-            cwd="/Users/oleg/Documents/projects/kdp",
-        )
-        if result.returncode == 0:
-            print(result.stdout)
-        else:
-            print(result.stderr)
 
     if args.dry_run:
         print(f"\nDry run complete — no requests sent ({provider}).")
@@ -808,22 +953,27 @@ def cmd_generate(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_regenerate(args: argparse.Namespace) -> int:
-    """Re-generate specific page images (e.g. one drawn incorrectly)."""
-    book_dir = _resolve_book_dir(Path(args.book_dir))
-    _ensure_book_dirs(book_dir)
-    config = cfgmod.load_config(book_dir)
+def _generate_selected(
+    book_dir: Path,
+    config: cfgmod.BookConfig,
+    names: list[str],
+    *,
+    dry_run: bool = False,
+    quiet: bool = False,
+    no_style: bool = False,
+) -> int:
+    """Re-generate specific page images into ``input/``.
 
+    Shared by `generate <book> <pages...>` and `regenerate <book> <pages...>`.
+    Outputs go straight into ``input/`` — never into ``tmp/`` — exactly as the
+    original `regenerate` command did.
+    """
     prompts_dir = book_dir / "prompts"
-    names = _resolve_prompt_names(prompts_dir, args.pages)
-    if names is None:
-        return 1
+    input_dir = book_dir / "input"
 
     provider = config.generator_provider
-    dry_run = args.dry_run
-    input_dir = book_dir / "input"
     no_solid_fills = bool(config.generate.get("no_solid_fills", True))
-    quiet = bool(getattr(args, "quiet", False)) or recraftmod.is_quiet()
+    quiet = quiet or recraftmod.is_quiet()
     print(f"Provider: {provider} (from book.yaml: generate.provider)")
 
     if provider == "recraft":
@@ -837,10 +987,10 @@ def cmd_regenerate(args: argparse.Namespace) -> int:
                 book_dir,
                 model=settings["model"],
                 style_id=settings["style_id"],
+                no_style=no_style,
             )
         )
 
-        # Collect requests in quiet mode so they can be written to request.json.
         requests_log: list[dict] = []
 
         def generate_one(name: str, prompt: str) -> Path | None:
@@ -874,7 +1024,6 @@ def cmd_regenerate(args: argparse.Namespace) -> int:
         _normalize_generated_png(dest, input_dir, name)
         done += 1
 
-    # Write the queued requests to request.json for offline debugging.
     if quiet and requests_log:
         log_path = book_dir / "request.json"
         log_path.write_text(
@@ -890,6 +1039,25 @@ def cmd_regenerate(args: argparse.Namespace) -> int:
     else:
         print(f"\nRegenerated {done}/{len(names)} image(s) in {input_dir}")
     return 0
+
+
+def cmd_regenerate(args: argparse.Namespace) -> int:
+    """Re-generate specific page images (e.g. one drawn incorrectly) into input/."""
+    book_dir = _resolve_book_dir(Path(args.book_dir))
+    _ensure_book_dirs(book_dir)
+    config = cfgmod.load_config(book_dir)
+
+    prompts_dir = book_dir / "prompts"
+    names = _resolve_prompt_names(prompts_dir, args.pages)
+    if names is None:
+        return 1
+
+    return _generate_selected(
+        book_dir, config, names,
+        dry_run=args.dry_run,
+        quiet=bool(getattr(args, "quiet", False)) or recraftmod.is_quiet(),
+        no_style=args.no_style,
+    )
 
 
 def cmd_clean(args: argparse.Namespace) -> int:
@@ -958,154 +1126,10 @@ def cmd_cover(args: argparse.Namespace) -> int:
         shutil.rmtree(d, ignore_errors=True)
         d.mkdir(parents=True, exist_ok=True)
 
-    source_paths = imgmod.discover_images(input_dir)
-
-    cover_path = None
-    for name, target in (
-        (config.cover_filename, "cover"),
-    ):
-        if not name:
-            continue
-        matches = [p for p in source_paths if p.name == name]
-        if not matches:
-            print("COVER BUILD FAILED\n")
-            print(f"Configured cover image not found in {input_dir}:\n{name}")
-            return 1
-        cover_path = matches[0]
-    source_paths = [p for p in source_paths if p not in [cover_path]] if cover_path else source_paths
-
-    if cover_path is None:
-        print("COVER BUILD FAILED\n")
-        print(f"No cover image found in {input_dir}")
-        return 1
-
-    try:
-        loaded_cover = imgmod.safe_open(cover_path)
-    except imgmod.ImageDecodeError as e:
-        print("COVER BUILD FAILED\n")
-        print(f"Invalid cover image:\n{e.path.name}\n")
-        print(f"Reason:\n{e.reason}")
-        return 1
-
-    # Covers ignore the extra interior inset, so measure their resolution
-    # against the same margin the cover-processing step actually uses.
-    issues = valmod.check_source_resolution(
-        f"COVER: {cover_path.name}",
-        loaded_cover.width,
-        loaded_cover.height,
-        replace(config, extra_safe_margin_in=0.0),
+    cover_info, issues = _build_cover(
+        config, input_dir, output_dir, work_dir, required=True
     )
-    # Covers are full-bleed: the extra interior-edge inset must not apply.
-    cover_w_px = config.width_px
-    cover_h_px = config.height_px
-    cover_resized = loaded_cover.image.resize(
-        (cover_w_px, cover_h_px), Image.LANCZOS
-    )
-    # Add minimal white border only if image is smaller than canvas (shouldn't happen
-    # with normal cover art, but safety net).
-    if cover_resized.size[0] < cover_w_px or cover_resized.size[1] < cover_h_px:
-        cover_canvas = Image.new("RGB", (cover_w_px, cover_h_px), (255, 255, 255))
-        offset = ((cover_w_px - cover_resized.size[0]) // 2,
-                  (cover_h_px - cover_resized.size[1]) // 2)
-        cover_canvas.paste(cover_resized, offset)
-        cover_resized = cover_canvas
-    cover_processed = type('obj', (object,), {'image': cover_resized})()
-    loaded_cover.image.close()
-    cover_image = covermod.add_cover_text(cover_processed.image, config)
-    cover_out_path = output_dir / "cover.png"
-    cover_image.save(cover_out_path, format="PNG", dpi=(config.dpi, config.dpi))
 
-    # Build cover PDF (wraparound back + spine + front with bleed)
-    bleed_px = round(float(config.cover_bleed_in) * config.dpi)
-    panel_w = config.width_px + bleed_px        # trim width + one outer bleed edge
-    panel_h = config.height_px + 2 * bleed_px   # trim height + top + bottom bleed
-
-    def _fit_panel(source: Image.Image) -> Image.Image:
-        scale = max(panel_w / source.width, panel_h / source.height)
-        resized_w = max(1, round(source.width * scale))
-        resized_h = max(1, round(source.height * scale))
-        scaled = source.resize((resized_w, resized_h), Image.LANCZOS)
-        left = (resized_w - panel_w) // 2
-        top = (resized_h - panel_h) // 2
-        return scaled.crop((left, top, left + panel_w, top + panel_h))
-
-    with Image.open(cover_out_path) as fh:
-        titled = fh.convert("RGB")
-    front_panel = _fit_panel(titled)
-    front_bleed_path = work_dir / "cover_bleed.png"
-    front_panel.save(front_bleed_path, format="PNG", dpi=(config.dpi, config.dpi))
-
-    front_w_in = config.width_in + 2 * config.cover_bleed_in
-    front_h_in = config.height_in + 2 * config.cover_bleed_in
-    pdfmod.build_cover_pdf(front_bleed_path, output_dir / "cover_front.pdf", front_w_in, front_h_in)
-
-    # Build wraparound cover PDF (back + spine + front)
-    cover_back_path = None
-    if config.cover_back_filename:
-        back_matches = [p for p in source_paths if p.name == config.cover_back_filename]
-        if back_matches:
-            cover_back_path = back_matches[0]
-
-    if cover_back_path is not None:
-        try:
-            loaded_back = imgmod.safe_open(cover_back_path)
-        except imgmod.ImageDecodeError as e:
-            print("COVER BUILD FAILED\n")
-            print(f"Invalid back cover image:\n{e.path.name}\n")
-            print(f"Reason:\n{e.reason}")
-            return 1
-        back_trim = loaded_back.image.convert("RGB").resize(
-            (config.width_px, config.height_px), Image.LANCZOS
-        )
-        loaded_back.image.close()
-        back_panel = _fit_panel(back_trim)
-    else:
-        # Use the front cover image for the back when no separate back cover is configured.
-        back_panel = front_panel
-
-    spine_in = float(config.spine_width_in)
-    spine_px = round(spine_in * config.dpi)
-    wrap_w = 2 * panel_w + spine_px       # = 2*trim + spine + 2*bleed
-    wrap = Image.new("RGB", (wrap_w, panel_h), (255, 255, 255))
-    wrap.paste(back_panel, (0, 0))
-    wrap.paste(front_panel, (panel_w + spine_px, 0))
-    # Give the narrow spine a calm colour sampled from the front edge.
-    sample = front_panel.crop(
-        (
-            0,
-            bleed_px,
-            max(1, min(40, panel_w // 10)),
-            panel_h - bleed_px,
-        )
-    )
-    spine_rgb = tuple(int(v) for v in ImageStat.Stat(sample).mean)
-    for x in range(panel_w, panel_w + spine_px):
-        for y in range(panel_h):
-            wrap.putpixel((x, y), spine_rgb)
-    wrap_path = work_dir / "cover_wrap.png"
-    wrap.save(wrap_path, format="PNG", dpi=(config.dpi, config.dpi))
-
-    cover_w_in = 2 * config.width_in + config.spine_width_in + 2 * config.cover_bleed_in
-    cover_h_in = config.height_in + 2 * config.cover_bleed_in
-    pdfmod.build_cover_pdf(wrap_path, output_dir / "cover.pdf", cover_w_in, cover_h_in)
-
-    # Validate the cover PDF
-    cover_check = pdfmod.validate_pdf(output_dir / "cover.pdf", 1, cover_w_in, cover_h_in)
-    if not (
-        cover_check.exists
-        and cover_check.opens
-        and cover_check.page_count_matches
-        and cover_check.all_pages_match_size
-    ):
-        issues.append(
-            valmod.Issue(
-                "ERROR",
-                "cover_pdf_invalid",
-                f"Cover PDF failed validation: {cover_check.error or 'unexpected page size/count'}",
-            )
-        )
-
-    # Generate report
     from src import reporting
     reporting.write_report_json(
         qa_dir / "report.json",
@@ -1134,8 +1158,17 @@ def cmd_cover(args: argparse.Namespace) -> int:
         page_thumbnails=[],
     )
 
-    print(f"Cover build complete:\n  Cover PNG: {cover_out_path}\n  Cover PDF: {output_dir / 'cover.pdf'}\n  Cover Front PDF: {output_dir / 'cover_front.pdf'}")
-    return 0
+    if cover_info is not None:
+        print(
+            f"Cover build complete:\n  Cover PNG: {output_dir / 'cover.png'}\n"
+            f"  Cover PDF: {output_dir / 'cover.pdf'}\n"
+            f"  Cover Front PDF: {output_dir / 'cover_front.pdf'}"
+        )
+        return 0
+    print("COVER BUILD FAILED\n")
+    for i in issues:
+        print(f"  [{i.level}] {i.code}: {i.message}")
+    return 1
 
 
 def _add_generation_options(parser: argparse.ArgumentParser) -> None:
@@ -1154,6 +1187,9 @@ def _add_generation_options(parser: argparse.ArgumentParser) -> None:
     parser.add_argument(
         "--quiet", action="store_true", help="Do not send requests; write them to request.json for debugging"
     )
+    parser.add_argument(
+        "--no-style", action="store_true", help="Ignore style.json and references/ — generate without any style"
+    )
 
 
 def main() -> int:
@@ -1163,6 +1199,15 @@ def main() -> int:
 
     p_build = sub.add_parser("build", help="Run the full pipeline for a book")
     p_build.add_argument("book_dir", help="Path to the book folder, e.g. books/my-book")
+    p_build.add_argument(
+        "pages",
+        nargs="*",
+        help=(
+            "Optional: only build these pages (e.g. 25 031 cover). "
+            "When given, processed pages are written to books/<name>/tmp/ "
+            "instead of rebuilding the whole book into output/."
+        ),
+    )
     p_build.set_defaults(func=cmd_build)
 
     p_validate = sub.add_parser("validate", help="Validate inputs and existing output without rebuilding")
@@ -1228,6 +1273,15 @@ def main() -> int:
         ),
     )
     p_generate.add_argument("book_dir")
+    p_generate.add_argument(
+        "pages",
+        nargs="*",
+        help=(
+            "Optional: only (re)generate these pages into input/ "
+            "(e.g. 25 031 cover). Behaves like `regenerate`; without pages the "
+            "whole book is generated."
+        ),
+    )
     _add_generation_options(p_generate)
     p_generate.set_defaults(func=cmd_generate)
 
@@ -1249,6 +1303,9 @@ def main() -> int:
     )
     p_regenerate.add_argument(
         "--quiet", action="store_true", help="Do not send requests; write them to request.json for debugging"
+    )
+    p_regenerate.add_argument(
+        "--no-style", action="store_true", help="Ignore style.json and references/ — generate without any style"
     )
     p_regenerate.set_defaults(func=cmd_regenerate)
 
